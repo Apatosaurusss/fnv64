@@ -181,6 +181,11 @@ BsaArchiveResult index_bsa_archive(const std::string& path)
             fileNames.emplace_back(begin, end);
             cursor = static_cast<std::size_t>(end - names.begin()) + 1;
         }
+        if (cursor != names.size())
+        {
+            result.error = "BSA filename table contains bytes beyond its file names";
+            return result;
+        }
     }
 
     result.files.reserve(result.info.fileCount);

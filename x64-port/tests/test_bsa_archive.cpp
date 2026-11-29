@@ -82,4 +82,17 @@ TEST_CASE(bsa_index_uses_folder_record_offsets)
     CHECK_EQ(result.files.size(), 2u);
     CHECK_EQ(result.files[0].path, std::string("alpha\\A.dat"));
     CHECK_EQ(result.files[1].path, std::string("beta\\B.dat"));
+
+    // A declared filename table must be fully consumed by its file count.
+    put_u32(bytes, 28, fileNamesLength + 1);
+    put_u32(bytes, headerSize + 12, static_cast<std::uint32_t>(folderDataStart + betaFolderBlockSize +
+                                                               fileNamesLength + 1));
+    put_u32(bytes, headerSize + 16 + 12, static_cast<std::uint32_t>(folderDataStart + fileNamesLength + 1));
+    {
+        std::ofstream output(fixture.path, std::ios::binary | std::ios::trunc);
+        output.write(reinterpret_cast<const char*>(bytes.data()), static_cast<std::streamsize>(bytes.size()));
+        CHECK(static_cast<bool>(output));
+    }
+    const auto malformed = index_bsa_archive(fixture.path.string());
+    CHECK_EQ(malformed.valid, false);
 }
