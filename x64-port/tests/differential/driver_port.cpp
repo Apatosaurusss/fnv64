@@ -1,3 +1,4 @@
+#define _CRT_SECURE_NO_WARNINGS
 // Same corpus, same output format, against the x64 port.
 #include "path_util.hpp"
 
@@ -16,21 +17,21 @@ static void emit(char* out, std::size_t produced)
 static void emit_steps(const char* input)
 {
     char standardize[512];
-    std::strcpy(standardize, input);
+    std::snprintf(standardize, sizeof standardize, "%s", input);
     const unsigned int changed = path_standardize(standardize) ? 1u : 0u;
     std::printf("S%u\t%s\n", changed, standardize);
 
     char dot[512];
-    std::strcpy(dot, input);
+    std::snprintf(dot, sizeof dot, "%s", input);
     path_remove_dot_slash(dot);
     std::printf("D\t%s\n", dot);
 
     char relative[512];
-    std::strcpy(relative, input);
+    std::snprintf(relative, sizeof relative, "%s", input);
     std::printf("R%u\n", path_is_relative(relative) ? 1u : 0u);
 
     char skip[512];
-    std::strcpy(skip, input);
+    std::snprintf(skip, sizeof skip, "%s", input);
     std::printf("P\t%s\n", path_skip_prefix(skip));
 }
 
