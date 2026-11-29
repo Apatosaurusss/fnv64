@@ -16,10 +16,10 @@ On non-MSVC generators, select a 64-bit C++ compiler and omit `-A x64`.
 
 ## Current slice
 
-`nv64_engine --data <Fallout Data directory>` checks for `FalloutNV.esm`
-and inventories plugin and BSA archive files. It reads no game files beyond
-directory metadata. No game content ships here.
+`nv64_engine --data <Fallout Data directory>` checks for `FalloutNV.esm`,
+counts plugin and BSA files, and parses each BSA v104 header. It rejects
+truncated headers, invalid signatures, unsupported versions, and folder-record
+tables that extend past the archive. It does not extract assets yet.
 
-This is bootstrap code, not a playable engine. Next work: parse plugin and
-archive formats, load world records, then implement rendering, input, audio,
-physics, scripting, saves, and mod support against user-owned game data.
+No game content ships here. This is bootstrap code, not a playable engine.
+Next: parse archive records and plugin data, then load world assets.
