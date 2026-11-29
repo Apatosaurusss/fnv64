@@ -106,3 +106,25 @@ struct LoadedFormLookup
 };
 
 LoadedFormLookup find_loaded_form(const std::vector<std::string>& paths, FormId loadOrderId);
+
+struct LoadedFormRecord
+{
+    FormId resolvedId;
+    std::size_t sourceSlot;
+    PluginRecord record;
+};
+
+struct LoadedFormCatalog
+{
+    // Paths are owned and stored once, in load order.
+    std::vector<std::string> sourcePaths;
+    // Sorted by resolved ID, then source slot and on-disk position.
+    std::vector<LoadedFormRecord> records;
+    std::string error;
+
+    // The pointer remains valid while the catalog is alive and its records are unchanged.
+    const LoadedFormRecord* winner(FormId id) const;
+};
+
+// Indexes metadata only. Payloads can be read later from an unchanged source plugin.
+LoadedFormCatalog index_loaded_forms(const std::vector<std::string>& paths);

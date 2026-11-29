@@ -8,7 +8,7 @@ This tracker covers verified work in the local x64 tree. Each percentage describ
 | --- | ---: | --- |
 | 1. Separate x64 target | 100% | Built an x64 PE32+ executable and kept the x86 reference build inputs intact. |
 | 2. Prove build and startup | 100% | Reproducible launch reads installed GOG data and writes logs. An induced exception produced a valid AMD64 minidump. Its exception stream contained the expected code `0xe0424e56`. |
-| 3. Make the data model x64 safe | 15% | Verified 64-bit file offsets and page operations, retail format readers, 67,282 byte-identical save change-form headers, and change-form lookup by saved FormID. Added rooted plain-NiNode world-transform composition from the reference math; a retail root-node smoke check passes. Composition through other NIF object classes is unsupported. Most engine layouts, assembly, calling conventions, ownership, and save restoration remain open. |
+| 3. Make the data model x64 safe | 20% | Verified 64-bit file offsets and page operations, retail format readers, 67,282 byte-identical save change-form headers, and change-form lookup by saved FormID. Added rooted plain-NiNode world-transform composition from the reference math; a retail root-node smoke check passes. Composition through other NIF object classes is unsupported. An owned plugin record catalog resolves overrides across a supplied load order and retains source paths and 64-bit payload offsets. Engine object ownership, most layouts, assembly, calling conventions, and save restoration remain open. |
 | 4. Port libraries and platform interfaces | 5% | Static x64 zlib and Windows diagnostics are exercised. Graphics, audio and video, physics, and native plugin integration remain open. |
 | 5. Port a playable vertical slice | 0% | World startup, simulation, rendering, and interaction remain open. |
 | 6. Raise the memory ceiling | 5% | Page commit and decommit at a 4 GiB offset passed. Engine allocator migration and memory pressure checks remain open. |
@@ -32,6 +32,10 @@ The first differential run corrected a name: `FUN_00eca7f4` is `toupper`, not `t
 compares the result against `'A'..'Z'`. Reading it the other way made 40 of 320 lines disagree. Unnamed CRT aliases
 and unnamed data tables are the main source of silent misreadings, so both now need a differential run before a port
 is trusted.
+## Loaded form catalog verification
+
+The focused Linux suite passed 36 cases with AddressSanitizer and UndefinedBehaviorSanitizer. Synthetic plugins covered master resolution, override order within and across files, and rejection of incomplete load orders. A separate sparse-file check resolved a record with a payload offset above 4 GiB. The catalog owns metadata and indexes it without loading payloads. The Windows CLI exposes it through `--index-loaded-forms`; the Windows build still needs verification.
+
 ## Whole-install sweep
 
 On 2026-11-29 every retail file reachable from the installed GOG copy was run through the diagnostic executable: 21 BSA

@@ -367,29 +367,72 @@ PluginFormResolution resolve_plugin_form_id(const std::vector<std::string>& path
     return {formId, order.name(formId >> 24), {}};
 }
 
-LoadedFormLookup find_loaded_form(const std::vector<std::string>& paths, FormId loadOrderId)
+namespace
+{
+template <typename ReadRecords>
+std::string visit_plugin_records(const std::vector<std::string>& paths, ReadRecords readRecords)
 {
     if (paths.empty() || paths.size() > maxPlugins)
-        return {{}, orderError};
+        return orderError;
     PluginOrder order;
-    LoadedFormLookup result;
     for (std::size_t slot = 0; slot < paths.size(); ++slot)
     {
         const auto index = index_plugin(paths[slot]);
         if (!index.error.empty())
-            return {{}, paths[slot] + ": " + index.error};
-        auto error = order.add(paths[slot], index.metadata);
-        if (!error.empty())
-            return {{}, std::move(error)};
+            return paths[slot] + ": " + index.error;
+        if (auto error = order.add(paths[slot], index.metadata); !error.empty())
+            return error;
+        readRecords(slot, order, index.records);
+    }
+    return {};
+}
+}
 
+LoadedFormLookup find_loaded_form(const std::vector<std::string>& paths, FormId loadOrderId)
+{
+    LoadedFormLookup result;
+    auto error = visit_plugin_records(paths, [&](std::size_t slot, const PluginOrder& order, const auto& records) {
         const auto firstMatch = static_cast<std::ptrdiff_t>(result.matches.size());
-        for (const auto& record : index.records)
+        for (const auto& record : records)
             if ((record.formId & objectMask) == (loadOrderId & objectMask) &&
                 order.resolve(slot, record.formId) == loadOrderId)
                 result.matches.push_back({order.name(slot), record});
         std::sort(result.matches.begin() + firstMatch, result.matches.end(), [](const auto& left, const auto& right) {
             return left.record.payloadOffset < right.record.payloadOffset;
         });
-    }
+    });
+    if (!error.empty())
+        return {{}, std::move(error)};
     return result;
+}
+
+LoadedFormCatalog index_loaded_forms(const std::vector<std::string>& paths)
+{
+    LoadedFormCatalog catalog;
+    auto error = visit_plugin_records(paths, [&](std::size_t slot, const PluginOrder& order, const auto& records) {
+        for (const auto& record : records)
+            catalog.records.push_back({order.resolve(slot, record.formId), slot, record});
+    });
+    if (!error.empty())
+        return {{}, {}, std::move(error)};
+    catalog.sourcePaths = paths;
+    std::sort(catalog.records.begin(), catalog.records.end(), [](const auto& left, const auto& right) {
+        if (left.resolvedId != right.resolvedId)
+            return left.resolvedId < right.resolvedId;
+        if (left.sourceSlot != right.sourceSlot)
+            return left.sourceSlot < right.sourceSlot;
+        return left.record.payloadOffset < right.record.payloadOffset;
+    });
+    return catalog;
+}
+
+const LoadedFormRecord* LoadedFormCatalog::winner(FormId id) const
+{
+    auto end = std::upper_bound(records.begin(), records.end(), id, [](FormId key, const LoadedFormRecord& record) {
+        return key < record.resolvedId;
+    });
+    if (end == records.begin())
+        return nullptr;
+    --end;
+    return end->resolvedId == id ? &*end : nullptr;
 }

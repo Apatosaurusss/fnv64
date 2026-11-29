@@ -400,6 +400,22 @@ int main(int argc, char** argv)
                       << std::hex << *save.selectedFormId << std::dec << '\n';
         return 0;
     }
+    if (argc >= 3 && command == "--index-loaded-forms")
+    {
+        const auto catalog = index_loaded_forms({argv + 2, argv + argc});
+        if (!catalog.error.empty())
+        {
+            std::cerr << catalog.error << '\n';
+            return 1;
+        }
+        std::size_t forms = 0;
+        for (std::size_t i = 0; i < catalog.records.size(); ++i)
+            if (i == 0 || catalog.records[i - 1].resolvedId != catalog.records[i].resolvedId)
+                ++forms;
+        std::cout << "Indexed " << catalog.records.size() << " plugin records for "
+                  << forms << " resolved FormIDs across " << catalog.sourcePaths.size() << " plugins\n";
+        return 0;
+    }
     if (argc >= 4 && command == "--find-loaded-form")
     {
         FormId requested{};
@@ -663,6 +679,7 @@ int main(int argc, char** argv)
                   << "       fnv64_x64 --index-plugin <plugin.esm|plugin.esp> [hex-form-id]\n"
                   << "       fnv64_x64 --read-plugin-record <plugin.esm|plugin.esp> <hex-form-id>\n"
                   << "       fnv64_x64 --resolve-plugin-form <hex-form-id> <plugins-in-order...>\n"
+                  << "       fnv64_x64 --index-loaded-forms <plugins-in-order...>\n"
                   << "       fnv64_x64 --find-loaded-form <hex-form-id> <plugins-in-order...>\n"
                   << "       fnv64_x64 --inspect-bsa <archive.bsa>\n"
                   << "       fnv64_x64 --list-bsa <archive.bsa>\n"
