@@ -56,10 +56,10 @@ What to expect:
 - **Fails:** anything that changes what a function compiles to. The check lists the functions that differ by
   address; see what differs with your own copy of the game:
   `python3 tools/build_and_match.py --image <your FalloutNV.exe> --only <unit>`.
-- **Needs a maintainer:** changes outside `src/`, `include/`, `build/units.json` and Markdown files (the tools, the
-  workflow), and changes to `build/units.json` beyond what "Changing the build recipe" allows. The check fails on
-  these and nobody can merge them, so open an issue instead. Changes to the tools, the workflow and `LICENSE` are made
-  by the repository owner; tool changes are verified against the game.
+- **Needs a maintainer:** changes outside `src/`, `include/`, `x64-port/`, `build/units.json` and Markdown files (the
+  tools, the workflow, `.gitignore`), and changes to `build/units.json` beyond what "Changing the build recipe" allows.
+  The check fails on these and nobody can merge them, so open an issue instead. Changes to the tools, the workflow and
+  `LICENSE` are made by the repository owner; tool changes are verified against the game.
 
 ### Review and merging
 

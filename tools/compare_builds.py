@@ -22,9 +22,10 @@ compiles to fails.
                                       for the owner: the EH digests of every unit whose EH code differs at HEAD_SHA,
                                       for tools/verified_eh.json, after a full build of HEAD_SHA against the game
 
-The rules (plan): only src/, include/, build/units.json and *.md files may change. With --trusted (a push to main, or
-a pull request opened by the repository owner) .github/, tools/ and LICENSE may change as well: this check cannot
-vouch for them, the owner verifies them with a full build_and_match.py run, and main is built against the game after every
+The rules (plan): only src/, include/, x64-port/, build/units.json and *.md files may change. x64-port/ is a separate
+target that build/units.json does not build, so nothing in it can change a function. With --trusted (a push to main, or
+a pull request opened by the repository owner) .github/, tools/, .gitignore and LICENSE may change as well: this check
+cannot vouch for them, the owner verifies them with a full build_and_match.py run, and main is built against the game after every
 change. In build/units.json units pair up by source (and their order among units with the same source): units may be
 added, removed or reordered, change their compiler or their options (only those in FLAGS), bind names to addresses
 and give functions to each other, because every unit whose entry changed is built at both commits and every compiled
@@ -260,10 +261,10 @@ def plan(base, head, shard_size, max_shards, trusted=False):
     changed = sorted(k for k in set(fa) | set(fb) if fa.get(k) != fb.get(k))
     problems = []
     for f in changed:
-        if trusted and (f.startswith(('.github/', 'tools/')) or f == 'LICENSE'):
+        if trusted and (f.startswith(('.github/', 'tools/')) or f in ('LICENSE', '.gitignore')):
             continue   # the owner's own change: verified against the game (LICENSE is not code), not by this check
-        if not (f.startswith(('src/', 'include/')) or f == RECIPE or (f.endswith('.md') and not f.startswith('.github/'))):
-            problems.append('%s: outside what this check can vouch for (src/, include/, build/units.json, *.md)' % f)
+        if not (f.startswith(('src/', 'include/', 'x64-port/')) or f == RECIPE or (f.endswith('.md') and not f.startswith('.github/'))):
+            problems.append('%s: outside what this check can vouch for (src/, include/, x64-port/, build/units.json, *.md)' % f)
     odd = sorted(f for f in fb if fb[f] == 'not a regular file')
     if odd:   # a symlink can make an include read a file the change does not show; nothing else is looked at
         return dict(commits=commits, changed_files=changed, code_changed=[], comment_only=[], renamed=[], units=[],
