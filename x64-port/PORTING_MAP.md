@@ -23,6 +23,57 @@ Classify dependencies before moving any implementation:
 
 For each candidate, record: original function/data symbol and address; all recipe units or copies that define/reference it; dependent types and globals; any address binding, assembly, compiler-specific behavior, or external library; observed behavior; and the new x64 interface plus validation evidence. Start with leaf functions that consume explicit buffers and produce explicit results. Do not port whole classes just because their declarations are nearby.
 
+## Worked example: `TESFile`
+
+`TESFile` is the class the port needs first, and the one the 32-bit tree has now named in detail. Its unit is a good test of the classification above: small enough to read in full, central enough that everything else touches it.
+
+`build/units.json` entry: `src/fallout_shared/tesfile.cpp`, compiler `sp1`, flags `/MT /Od /Oy- /GS /EHsc /Gy`, **87 functions, 13,522 bytes**, 349 referenced symbols, four EH tails:
+
+| EH tail | Parent |
+| --- | --- |
+| `0x00eeea00` | constructor `0x00470710` |
+| `0x00eeea70` | destructor `0x004709f0` |
+| `0x00eeeb20` | `TESFile::ClearTempIDOwner` `0x00473d90` |
+| `0x00eeeb50` | `TESFile::DecompressCurrentForm` `0x004740a0` |
+
+### Dependency buckets
+
+Counting the owning class of each referenced decorated name gives a rough order of the work:
+
+| Bucket | Symbols | Consequence |
+| --- | ---: | --- |
+| anonymous helpers, string literals | 156 | CRT and string handling; portable |
+| `TESFile` itself | 51 | self-recursion and member calls; portable with the class |
+| `fnv_0047xxxx` file-local statics | ~40 | file-local state; portable |
+| `TESForm` | 6 | the form base class: ownership, vtables, `ClearFormData` |
+| `GroupWriter`, `TESFormFileAccess`, `MapView`, `NiTMap`, `NiTPrimitiveArray` | ~20 | engine containers and the form map |
+
+### What the x64 readers already cover
+
+The readers reproduce the format path without carrying the class:
+
+| Reference function | Address | Size | x64 reader |
+| --- | --- | ---: | --- |
+| `TESFile::ReadTESInfo` | `0x00471400` | 998 | `plugin_header.cpp` |
+| `TESFile::ReadChunkHeader` | `0x00472d30` | 290 | `plugin_header.cpp` |
+| `TESFile::GetChunkData` | `0x00472890` | 816 | `plugin_header.cpp` |
+| `TESFile::ReadFormHeader` | `0x00472bc0` | 361 | `plugin_header.cpp` |
+| `TESFile::DecompressCurrentForm` | `0x004740a0` | 949 | `zlib_decode.cpp` |
+| `TESFile::IsEndianConversionRequired` | `0x00401680` | 20 | not needed: the host is little-endian |
+
+### What is blocked, and by what
+
+- `LoadForm` `0x00472f60`, `FindForm` `0x004734d0`, `WriteForm` `0x00472e60` allocate and fill `TESForm` objects, so they need the form hierarchy and an x64 ownership model first.
+- `ClearTempIDOwner` `0x00473d90`, `RegisterTempFileID` `0x00473f20`, `TESFile_GetFileForTempID` `0x00474060` use a process-global map keyed by FormID and holding `TESFile*`.
+- `GetFileForThread` `0x00473ae0`, `ClearThreadSafeFiles` `0x00473a10`, `GetThreadSafeRootFile` `0x00473c70` use a global thread-safe file list with parent links.
+- `OpenGroup` `0x00473440`, `CloseGroup` `0x004733a0`, `StartAndEndGroupsForForm` `0x004736c0` keep a group stack in an engine container (`NiTPrimitiveArray`), not a plain vector.
+
+### Leaf functions that could move immediately
+
+These read or write only their own members and take explicit arguments: `GetMasterFileCount` `0x00471850` (20 bytes), `GetIndexCount` `0x00471ad0` (19), `GetIsChecked` `0x00471cd0` (33), `GetOptimizedFile` `0x00471ca0` (33), `GetFileCompileIndex` `0x00473250` (20), `GetTempIDOwner` `0x00473d70` (31), `IsTempIDLoadable` `0x00473d00` (22), `GetHasGroups` `0x00473640` (20), `IsMasterFile` `0x00471c20` (33).
+
+Together they are about 230 bytes and prove almost nothing: each is a member read that the x64 readers already decode from the file header. Porting them first would be ceremony, not progress. The conclusion is the one the classification table already gives: **the blocker is the form hierarchy and ownership, not the file reader.**
+
 ## First milestone scope
 
 `x64-port/src/bsa_header.*` and `bsa_archive.cpp` form the current x64 data-reading slice. They parse BSA metadata and use the repository's zlib 1.2.1 sources for compressed-entry support. `main.cpp` is a diagnostic entry point, not a game loop. None of the original `src/` translation units or `include/` ABI layouts are part of this CMake target.
