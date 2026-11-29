@@ -11,9 +11,10 @@ The `engine64/` subproject has:
 - A CMake target that rejects 32-bit toolchains and requires C++20.
 - A startup command that accepts `--data <Fallout Data directory>`.
 - Data-directory validation for `FalloutNV.esm`.
-- Counts of plugin files and BSA archives.
+- Plugin and archive discovery.
+- BSA v104 header parsing with checks for signature, version, truncation, and folder-record table bounds.
 
-This is only a bootstrap. It is not playable and does not parse game content yet. No game assets or executables are included.
+This is only a bootstrap. It is not playable and does not parse archive entries or plugin records yet. No game assets or executables are included.
 
 ## Source scale and constraints
 
@@ -25,7 +26,7 @@ Initial coarse source scan found 2,988 C/C++ translation units, 2,319 headers, 3
 
 ## Next milestones
 
-1. Parse BSA archives and plugin records from the user's data directory.
+1. Parse BSA folder/file records and plugin records from the user's data directory.
 2. Build typed world, mesh, texture, and audio resource models.
 3. Add a renderer and input loop.
 4. Implement physics, scripting, saves, quests, menus, and mod compatibility incrementally.
