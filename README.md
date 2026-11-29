@@ -1,5 +1,13 @@
 # FNV decompilation
 
+## FNV64
+
+FNV64 is an incremental native x86-64 Windows porting project. The original 32-bit byte-match build is the reference for layouts and behavior. The x64 work starts with file readers, save structures, and memory operations, then moves to platform and middleware interfaces. Serialized IDs and fields keep their original widths. Pointers, buffer sizes, and file offsets use types appropriate to the x64 host.
+
+The current local milestone is a diagnostic executable that reads data from an installed copy of the game. The [progress tracker](x64-port/STATUS.md) records what has been verified and what remains.
+
+Original FNV64 contributions and documentation are dedicated to the public domain under [CC0 1.0 Universal](LICENSE). Third-party code retains its own license. Game files, assets, and trademarks remain the property of their respective holders.
+
 The decompilation of FNV, the Steam release for PC (version 1.4.0.525): C++ source code rebuilt function by function
 from the game's executable. Built with the compilers the game was built with, every function listed in
 `build/units.json` compiles to the same bytes as the original.
