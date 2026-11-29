@@ -246,15 +246,18 @@ public:
     const char* GetIndexName(unsigned int);
     BSSimpleList<TESFile*>* GetMasterList_00464df0();
     TESForm* TESMain_GetThread();
-    void FUN_004720d0();
-    bool FUN_00470c70(int, int);
-    bool NextForm_00472150(bool);
-    bool FUN_00473660();
-    unsigned char FUN_00473250();
-    int TESFile_GetTESChunk();
-    bool FUN_00472890(void*, unsigned int);
-    bool FUN_004726f0();
-    void FUN_00471130();
+    // Each of these is the same member as one already declared above under its real name: build/units.json ties both
+    // declarations to one address, so renaming either would collide with the other. The comment gives the address and
+    // the decorated symbol the recipe builds, which is the spelling the game's binary carries.
+    void FUN_004720d0();                     // 0x004720d0 ?ClearCurrentChunk@TESFile@@QAEXXZ
+    bool FUN_00470c70(int, int);             // 0x00470c70 ?OpenTESFile@TESFile@@QAE_NW4OpenMode@NiFile@@_N@Z
+    bool NextForm_00472150(bool);            // 0x00472150 ?NextForm_00472150@TESFile@@QAE_N_N@Z (suffix is in the symbol)
+    bool FUN_00473660();                     // 0x00473660 ?IsGroupOpen@TESFile@@QAE_NXZ
+    unsigned char FUN_00473250();            // 0x00473250 ?GetFileCompileIndex@TESFile@@QAEEXZ
+    int TESFile_GetTESChunk();               // 0x004726b0 ?TESFile_GetTESChunk@FUN_004726b0_class@@QAEHXZ
+    bool FUN_00472890(void*, unsigned int);  // 0x00472890 ?GetChunkData@TESFile@@QAE_NPAXI@Z
+    bool FUN_004726f0();                     // 0x004726f0 ?NextChunk@TESFile@@QAE_NXZ
+    void FUN_00471130();                     // 0x00471130 ?CloseTESFile@TESFile@@QAE_NXZ
 
     TESFile(const char* path, const char* filename, NiFile::OpenMode openMode);
     ~TESFile();
