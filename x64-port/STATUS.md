@@ -8,9 +8,11 @@ This tracker covers verified work in the local x64 tree. Each percentage describ
 | --- | ---: | --- |
 | 1. Separate x64 target | 100% | Built an x64 PE32+ executable and kept the x86 reference build inputs intact. |
 | 2. Prove build and startup | 100% | Reproducible launch reads installed GOG data and writes logs. An induced exception produced a valid AMD64 minidump. Its exception stream contained the expected code `0xe0424e56`. |
-| 3. Make the data model x64 safe | 15% | Verified 64-bit file offsets and page operations, retail format readers, 67,282 byte-identical save change-form headers, and change-form lookup by saved FormID. Most engine layouts, assembly, calling conventions, ownership, and save restoration remain open. |
+| 3. Make the data model x64 safe | 15% | Verified 64-bit file offsets and page operations, retail format readers, 67,282 byte-identical save change-form headers, and change-form lookup by saved FormID. Added rooted plain-NiNode world-transform composition from the reference math; a retail root-node smoke check passes. Composition through other NIF object classes is unsupported. Most engine layouts, assembly, calling conventions, ownership, and save restoration remain open. |
 | 4. Port libraries and platform interfaces | 5% | Static x64 zlib and Windows diagnostics are exercised. Graphics, audio and video, physics, and native plugin integration remain open. |
 | 5. Port a playable vertical slice | 0% | World startup, simulation, rendering, and interaction remain open. |
 | 6. Raise the memory ceiling | 5% | Page commit and decommit at a 4 GiB offset passed. Engine allocator migration and memory pressure checks remain open. |
 | 7. Add fixes behind switches | 0% | Regression checks for individual engine fixes remain open. |
 | 8. Reach compatibility milestones | 0% | Campaign, DLC, save restoration, and mod compatibility milestones remain open. |
+
+Scratch allocator check: 1 MiB alignment and out-of-order frees passed. The x64 zlib callbacks decoded a retail Fallout - Meshes.bsa entry from 43,749 stored bytes to 93,047 bytes.
