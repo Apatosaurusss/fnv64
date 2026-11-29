@@ -16,3 +16,19 @@ This tracker covers verified work in the local x64 tree. Each percentage describ
 | 8. Reach compatibility milestones | 0% | Campaign, DLC, save restoration, and mod compatibility milestones remain open. |
 
 Scratch allocator check: 1 MiB alignment and out-of-order frees passed. The x64 zlib callbacks decoded a retail Fallout - Meshes.bsa entry from 43,749 stored bytes to 93,047 bytes.
+
+## Verification tools
+
+The port is checked two ways, and neither needs the game to be run.
+
+- `fnv64_x64_tests` (`ctest`) covers the readers and the allocator: BSA headers and 64-bit table bounds, subrecord
+  indexing with extended sizes, save change-form headers and packed references, zlib round trips, page
+  commit/decommit past 4 GiB, form handles, and the path helpers.
+- `x64-port/tests/differential/` builds the reference translation unit with the repository's Visual C++ 2008 SP1 and
+  runs the same corpus through it and through the port. Paths currently agree on 160 cases (1,600 lines when each
+  primitive is compared separately).
+
+The first differential run corrected a name: `FUN_00eca7f4` is `toupper`, not `tolower`, because `Path_IsRelative`
+compares the result against `'A'..'Z'`. Reading it the other way made 40 of 320 lines disagree. Unnamed CRT aliases
+and unnamed data tables are the main source of silent misreadings, so both now need a differential run before a port
+is trusted.
