@@ -133,6 +133,51 @@ static int debug_path(const char* input)
     return 0;
 }
 
+// One line per primitive, so a mismatch names the step that differs.
+static void emit_steps(const char* input)
+{
+    char standardize[512];
+    strcpy_s(standardize, sizeof standardize, input);
+    const unsigned int changed = NiPath_Standardize(standardize) ? 1 : 0;
+    std::printf("S%u\t%s\n", changed, standardize);
+
+    char dot[512];
+    strcpy_s(dot, sizeof dot, input);
+    RemoveDotSlash(dot);
+    std::printf("D\t%s\n", dot);
+
+    char relative[512];
+    strcpy_s(relative, sizeof relative, input);
+    std::printf("R%u\n", Path_IsRelative(relative) ? 1 : 0);
+
+    char skip[512];
+    strcpy_s(skip, sizeof skip, input);
+    std::printf("P\t%s\n", SkipPathPrefix(skip));
+}
+
+static int run_steps(const char* corpus)
+{
+    std::FILE* input = std::fopen(corpus, "rb");
+    if (!input)
+        return 3;
+    char line[4096];
+    while (std::fgets(line, sizeof line, input))
+    {
+        const std::size_t length = std::strcspn(line, "\r\n");
+        line[length] = '\0';
+        char* tab = std::strchr(line, '\t');
+        if (!tab)
+            continue;
+        *tab = '\0';
+        std::printf("base:%s\n", line);
+        emit_steps(line);
+        std::printf("relative:%s\n", tab + 1);
+        emit_steps(tab + 1);
+    }
+    std::fclose(input);
+    return 0;
+}
+
 int main(int argc, char** argv)
 {
     if (argc < 2)
@@ -142,6 +187,8 @@ int main(int argc, char** argv)
     }
     if (std::strcmp(argv[1], "--debug") == 0 && argc > 2)
         return debug_path(argv[2]);
+    if (std::strcmp(argv[1], "--steps") == 0 && argc > 2)
+        return run_steps(argv[2]);
     std::FILE* input = std::fopen(argv[1], "rb");
     if (!input)
         return 3;

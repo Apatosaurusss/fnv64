@@ -31,6 +31,16 @@ x64-port\build\Release\fnv64_path_port_driver.exe differential\corpus.txt > diff
 fc differential\out32.txt differential\out64.txt
 ```
 
+`--steps` compares the four primitives one at a time instead of only the joined result, so a mismatch names the step that
+differs: `S<changed>` is `path_standardize`, `D` is `path_remove_dot_slash`, `R` is `path_is_relative`, `P` is
+`path_skip_prefix`. Both sides write 1,600 lines for the 160-case corpus.
+
+```powershell
+differential\driver_reference.exe --steps differential\corpus.txt > differential\steps32.txt
+x64-port\build\Release\fnv64_path_port_driver.exe --steps differential\corpus.txt > differential\steps64.txt
+fc differential\steps32.txt differential\steps64.txt
+```
+
 `--debug <path>` on either driver prints the intermediate result of each step (`standardize`, `dot`, `relative`,
 `skip`, `parent`) for one input, which is what localized the first real difference.
 
