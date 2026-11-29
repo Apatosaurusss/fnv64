@@ -32,3 +32,16 @@ The first differential run corrected a name: `FUN_00eca7f4` is `toupper`, not `t
 compares the result against `'A'..'Z'`. Reading it the other way made 40 of 320 lines disagree. Unnamed CRT aliases
 and unnamed data tables are the main source of silent misreadings, so both now need a differential run before a port
 is trusted.
+## Whole-install sweep
+
+On 2026-11-29 every retail file reachable from the installed GOG copy was run through the diagnostic executable: 21 BSA
+archives (182,177 entries), 11 plugin headers, 30 saves through both `--inspect-save` and
+`--verify-save-change-headers`, and the three largest archives through `--list-bsa`. That is 125 runs; all exited 0, all
+`--list-bsa` counts matched their `--check-bsa` counts, and every save reported
+`All change-form headers round-tripped byte for byte`.
+
+Two results look like faults and are not:
+
+- `FalloutNV_lang.esp` reports 0 records and 0 masters because the file is a 56-byte stub: a `TES4` header, a `HEDR`
+  with zero records, and a `CNAM`. There is no record to count.
+- Every master prints `(0 bytes)` because the retail `DATA` subrecord following `MAST` is eight literal zero bytes.
