@@ -1,6 +1,7 @@
 #include "nv64/bsa_header.hpp"
 
 #include <array>
+#include <cstddef>
 #include <fstream>
 #include <system_error>
 
