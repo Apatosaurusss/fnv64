@@ -14,14 +14,39 @@ if(NOT CMAKE_SIZEOF_VOID_P EQUAL 8)
     message(FATAL_ERROR "This prototype must be configured with a 64-bit toolchain.")
 endif()
 
-add_executable(fnv64_x64 src/main.cpp src/bsa_header.cpp src/bsa_archive.cpp
-    src/plugin_header.cpp src/save_index.cpp src/virtual_pages.cpp src/nif_index.cpp
-    src/zlib_decode.cpp)
-target_link_libraries(fnv64_x64 PRIVATE fnv_zlib dbghelp)
-target_compile_features(fnv64_x64 PRIVATE cxx_std_17)
-if(MSVC)
-    target_compile_options(fnv64_x64 PRIVATE /W4 /permissive- /we4302 /we4311 /we4312)
-else()
-    target_compile_options(fnv64_x64 PRIVATE -Wall -Wextra -Wpedantic)
-endif()
+function(fnv64_warnings target)
+    if(MSVC)
+        target_compile_options(${target} PRIVATE /W4 /permissive- /we4302 /we4311 /we4312)
+    else()
+        target_compile_options(${target} PRIVATE -Wall -Wextra -Wpedantic)
+    endif()
+endfunction()
 
+# The readers and allocator live in a library so the command-line target and the tests build them once.
+add_library(fnv64_core STATIC
+    src/bsa_header.cpp src/bsa_archive.cpp src/plugin_header.cpp
+    src/save_index.cpp src/virtual_pages.cpp src/nif_index.cpp src/zlib_decode.cpp)
+target_include_directories(fnv64_core PUBLIC src)
+target_link_libraries(fnv64_core PUBLIC fnv_zlib)
+target_compile_features(fnv64_core PRIVATE cxx_std_17)
+fnv64_warnings(fnv64_core)
+
+add_executable(fnv64_x64 src/main.cpp)
+target_link_libraries(fnv64_x64 PRIVATE fnv64_core dbghelp)
+target_compile_features(fnv64_x64 PRIVATE cxx_std_17)
+fnv64_warnings(fnv64_x64)
+
+option(FNV64_BUILD_TESTS "Build the tests for the x64 target" ON)
+if(FNV64_BUILD_TESTS)
+    enable_testing()
+    add_executable(fnv64_x64_tests
+        tests/test_main.cpp tests/test_bsa_header.cpp tests/test_plugin_subrecords.cpp
+        tests/test_save_header.cpp tests/test_zlib.cpp tests/test_virtual_pages.cpp)
+    target_include_directories(fnv64_x64_tests PRIVATE tests)
+    target_link_libraries(fnv64_x64_tests PRIVATE fnv64_core)
+    target_compile_features(fnv64_x64_tests PRIVATE cxx_std_17)
+    fnv64_warnings(fnv64_x64_tests)
+
+    add_test(NAME unit COMMAND fnv64_x64_tests)
+    add_test(NAME virtual_pages_cli COMMAND fnv64_x64 --check-virtual-pages)
+endif()
