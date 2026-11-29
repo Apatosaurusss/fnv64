@@ -74,7 +74,7 @@ bool path_is_relative(const char* path)
 
 char* path_skip_prefix(char* path)
 {
-    if (!path)
+    if (!path || *path == '\0')
         return path;
 
     if (path[0] == kSeparator && path[1] == kSeparator)

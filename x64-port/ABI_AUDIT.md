@@ -55,6 +55,9 @@ Both readers zero the zlib stream before initialization. The reference inflater 
 - [fnv-web-recomp](https://github.com/SgtMetz/fnv-web-recomp) lifts the original executable and places Win32, D3D9, DirectSound, and DirectShow behind a platform layer. Its PAL boundaries are useful references. Its guest 32-bit address-space emulation is a different architecture from a native x64 object model.
 - [OpenNV](https://github.com/nikamigaming-create/OpenNV) is a C#/Godot reimplementation that directly reads ESM/ESP/BSA data. It is useful for comparing format behavior, not for defining this target's C++ ABI.
 
+- NVForever is a candidate for comparing how a Rust engine separates data and platform services. [NVForever](https://github.com/LootJunkieAzza/NVForever)
+- Fallout-NV-MacOS is a candidate for comparing ARM64 platform boundaries. [Fallout-NV-MacOS](https://github.com/thetheoryofR/Fallout-NV-MacOS)
+
 These repositories are independent projects. No external implementation code was copied into this target.
 
 ### Heap migration boundaries

@@ -38,7 +38,7 @@ public:
 
     bool read_exact(void* buffer, std::size_t count)
     {
-        if (!*this || count > size_ - position_ ||
+        if (!*this || (count != 0 && buffer == nullptr) || count > size_ - position_ ||
             count > static_cast<std::uint64_t>(std::numeric_limits<std::streamsize>::max()))
             return false;
         if (count == 0)

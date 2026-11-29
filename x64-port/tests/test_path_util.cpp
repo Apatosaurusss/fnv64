@@ -79,6 +79,15 @@ TEST_CASE(path_is_relative_classifies_prefixes)
     CHECK_EQ(path_is_relative("::x"), true);
 }
 
+TEST_CASE(path_skip_prefix_preserves_empty_and_short_paths)
+{
+    char empty[] = "";
+    char letter[] = "C";
+    CHECK_EQ(path_skip_prefix(nullptr), nullptr);
+    CHECK_EQ(path_skip_prefix(empty), static_cast<char*>(empty));
+    CHECK_EQ(path_skip_prefix(letter), static_cast<char*>(letter));
+}
+
 TEST_CASE(path_skip_prefix_handles_unc_root_and_drive)
 {
     auto unc = buffer("\\\\server\\share\\data\\file.nif");
