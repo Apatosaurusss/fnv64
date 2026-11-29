@@ -1,0 +1,746 @@
+#include <algorithm>
+#include <charconv>
+#include <cstdint>
+#include <filesystem>
+#include <fstream>
+#include <iostream>
+#include <string>
+#include <string_view>
+#include <thread>
+#include <exception>
+#include <iomanip>
+#include <sstream>
+#include <vector>
+
+#define NOMINMAX
+#include <Windows.h>
+#include <DbgHelp.h>
+
+#include "bsa_header.hpp"
+#include "monitor_ticks.hpp"
+#include "nif_index.hpp"
+#include "plugin_header.hpp"
+#include "save_index.hpp"
+#include "virtual_pages.hpp"
+
+namespace fs = std::filesystem;
+
+namespace
+{
+constexpr DWORD crashCheckCode = 0xe0424e56;
+fs::path g_crashPath;
+std::ofstream g_log;
+
+void log_monitor_ticks(const char* operation, std::uint32_t start, std::uint32_t end)
+{
+    if (g_log)
+        g_log << operation << " monitor ticks (mod 2^32): "
+              << monitor_tick_delta(start, end) << std::endl;
+}
+
+bool parse_form_id(std::string_view argument, FormId& id)
+{
+    if (argument.substr(0, 2) == "0x" || argument.substr(0, 2) == "0X")
+        argument.remove_prefix(2);
+    const auto end = argument.data() + argument.size();
+    const auto parsed = std::from_chars(argument.data(), end, id, 16);
+    return parsed.ec == std::errc{} && parsed.ptr == end;
+}
+
+std::wstring timestamp()
+{
+    SYSTEMTIME time{};
+    GetLocalTime(&time);
+    wchar_t value[32]{};
+    swprintf_s(value, L"%04u%02u%02u-%02u%02u%02u-%03u", time.wYear, time.wMonth, time.wDay,
+               time.wHour, time.wMinute, time.wSecond, time.wMilliseconds);
+    return value;
+}
+
+LONG WINAPI write_crash_dump(EXCEPTION_POINTERS* exception)
+{
+    HANDLE file = CreateFileW(g_crashPath.c_str(), GENERIC_WRITE, 0, nullptr, CREATE_NEW,
+                              FILE_ATTRIBUTE_NORMAL, nullptr);
+    bool written = false;
+    if (file != INVALID_HANDLE_VALUE)
+    {
+        MINIDUMP_EXCEPTION_INFORMATION info{GetCurrentThreadId(), exception, FALSE};
+        written = MiniDumpWriteDump(GetCurrentProcess(), GetCurrentProcessId(), file,
+                                    MiniDumpWithThreadInfo, &info, nullptr, nullptr) != FALSE;
+        CloseHandle(file);
+        if (!written)
+            DeleteFileW(g_crashPath.c_str());
+    }
+    constexpr char success[] = "Unhandled Windows exception. Minidump written.\r\n";
+    constexpr char failure[] = "Unhandled Windows exception. Minidump failed.\r\n";
+    DWORD bytesWritten{};
+    WriteFile(GetStdHandle(STD_ERROR_HANDLE), written ? success : failure,
+              written ? sizeof(success) - 1 : sizeof(failure) - 1, &bytesWritten, nullptr);
+    return EXCEPTION_EXECUTE_HANDLER;
+}
+
+void initialize_diagnostics()
+{
+    const fs::path logDirectory = "logs";
+    const auto crashDirectory = fs::absolute(logDirectory / "crashes");
+    std::error_code error;
+    fs::create_directories(crashDirectory, error);
+    g_crashPath = crashDirectory /
+        (L"fnv64-" + timestamp() + L"-" + std::to_wstring(GetCurrentProcessId()) + L".dmp");
+    g_log.open(logDirectory / "fnv64.log", std::ios::app);
+    SetUnhandledExceptionFilter(write_crash_dump);
+    std::set_terminate([] {
+        if (g_log)
+            g_log << "std::terminate called" << std::endl;
+        std::abort();
+    });
+    if (g_log)
+        g_log << "--- FNV64 x64 launch " << fs::current_path().string() << " ---" << std::endl;
+}
+}
+
+int main(int argc, char** argv)
+{
+#if !defined(_M_X64) && !defined(__x86_64__)
+#error fnv64_x64 requires an x86-64 compiler target
+#endif
+    static_assert(sizeof(void*) == 8, "fnv64_x64 must be built as a 64-bit executable");
+    initialize_diagnostics();
+
+
+    if (argc == 3 && std::string(argv[1]) == "--inspect-bsa")
+    {
+        const fs::path archivePath = fs::u8path(argv[2]);
+        std::error_code sizeError;
+        const auto archiveSize = fs::file_size(archivePath, sizeError);
+        if (sizeError)
+        {
+            std::cerr << "Cannot read archive size: " << sizeError.message() << '\n';
+            if (g_log) g_log << "Cannot read archive size: " << sizeError.message() << std::endl;
+            return 2;
+        }
+
+        std::ifstream archive(archivePath, std::ios::binary);
+        std::vector<std::uint8_t> header(0x24);
+        archive.read(reinterpret_cast<char*>(header.data()), static_cast<std::streamsize>(header.size()));
+        const auto result = parse_bsa_header(header.data(), static_cast<std::size_t>(archive.gcount()), archiveSize);
+        if (!result.valid)
+        {
+            std::cerr << result.error << '\n';
+            if (g_log) g_log << result.error << std::endl;
+            return 1;
+        }
+
+        std::cout << "BSA header valid\n"
+                  << "Version: 0x" << std::hex << result.info.version << std::dec << '\n'
+                  << "Directories: " << result.info.directoryCount << '\n'
+                  << "Files: " << result.info.fileCount << '\n'
+                  << "Archive flags: 0x" << std::hex << result.info.archiveFlags << '\n'
+                  << "Content flags: 0x" << result.info.contentFlags << std::dec << '\n';
+        return 0;
+    }
+
+    if (argc == 3 && (std::string(argv[1]) == "--list-bsa" || std::string(argv[1]) == "--check-bsa"))
+    {
+        const auto result = index_bsa_archive(argv[2]);
+        if (!result.valid)
+        {
+            std::cerr << result.error << '\n';
+            if (g_log) g_log << result.error << std::endl;
+            return 1;
+        }
+        std::cout << "Indexed " << result.files.size() << " files from BSA v0x"
+                  << std::hex << result.info.version << std::dec << '\n';
+        if (g_log) g_log << "Indexed " << result.files.size() << " entries from " << argv[2] << std::endl;
+        if (std::string(argv[1]) == "--list-bsa")
+            for (const auto& file : result.files)
+                std::cout << file.path << "\t" << file.storedSize << "\t0x"
+                          << std::hex << file.dataOffset << std::dec << '\n';
+        return 0;
+    }
+
+    const std::string_view command = argc > 1 ? argv[1] : "";
+    if (argc == 2 && command == "--check-crash-dump")
+    {
+        SetErrorMode(GetErrorMode() | SEM_NOGPFAULTERRORBOX);
+        std::cout << "Crash check dump path: " << g_crashPath.u8string() << std::endl;
+        RaiseException(crashCheckCode, EXCEPTION_NONCONTINUABLE, 0, nullptr);
+        return 1;
+    }
+    if (argc == 4 && command == "--find-save-changes")
+    {
+        FormId id{};
+        if (!parse_form_id(argv[3], id))
+        {
+            std::cerr << "Expected a 32-bit hexadecimal FormID\n";
+            return 2;
+        }
+        const auto found = find_save_changes(argv[2], id);
+        if (!found.error.empty())
+        {
+            std::cerr << found.error << '\n';
+            return 1;
+        }
+        std::cout << "Found " << found.forms.size() << " change forms\n";
+        for (const auto& form : found.forms)
+            std::cout << "Type " << static_cast<unsigned>(form.type)
+                      << ", version " << static_cast<unsigned>(form.version)
+                      << ", flags 0x" << std::hex << form.changeFlags
+                      << ", payload at 0x" << form.payloadOffset << std::dec
+                      << ", " << form.payloadSize << " bytes\n";
+        return 0;
+    }
+    if (argc == 3 && (command == "--index-save-changes" || command == "--verify-save-change-headers"))
+    {
+        const bool verifyHeaders = command == "--verify-save-change-headers";
+        const auto index = index_save_changes(argv[2], verifyHeaders);
+        if (!index.error.empty())
+        {
+            std::cerr << index.error << '\n';
+            return 1;
+        }
+        std::uint64_t payloadBytes = 0;
+        for (const auto& form : index.forms)
+            payloadBytes += form.payloadSize;
+        std::cout << "Indexed " << index.forms.size() << " change forms with "
+                  << payloadBytes << " payload bytes\n";
+        if (verifyHeaders)
+        {
+            std::array<std::size_t, 5> lengthWidths{};
+            for (const auto& form : index.forms)
+                ++lengthWidths[form.lengthWidth];
+            std::cout << "All change-form headers round-tripped byte for byte\n";
+            std::cout << "Length fields by width: " << lengthWidths[1] << " one-byte, "
+                      << lengthWidths[2] << " two-byte, " << lengthWidths[4] << " four-byte\n";
+        }
+        return 0;
+    }
+    if (argc == 2 && command == "--check-virtual-pages")
+    {
+        constexpr std::size_t highOffset = std::size_t{1} << 32;
+        VirtualPages pages(highOffset + 1024 * 1024);
+        const auto page = pages.page_size();
+        auto* low = pages.commit(0, page);
+        auto* high = pages.commit(highOffset, page);
+        if (!low || !high || !page || pages.commit(1, page) ||
+            pages.commit(highOffset + 1024 * 1024, page))
+        {
+            std::cerr << "Virtual page reservation or bounds check failed\n";
+            return 1;
+        }
+        *low = std::byte{0x5a};
+        *high = std::byte{0xa5};
+        if (!pages.decommit(highOffset, page))
+        {
+            std::cerr << "Virtual page decommit failed\n";
+            return 1;
+        }
+        auto* recommitted = pages.commit(highOffset, page);
+        if (!recommitted || *recommitted != std::byte{0} || *low != std::byte{0x5a})
+        {
+            std::cerr << "Virtual page isolation or recommit failed\n";
+            return 1;
+        }
+        constexpr std::size_t alignment = 1024 * 1024;
+        PageScratch scratch(2 * alignment);
+        auto* first = static_cast<std::byte*>(scratch.allocate(1, 1));
+        auto* aligned = static_cast<std::byte*>(scratch.allocate(1, alignment));
+        void* next = nullptr;
+        if (!first || !aligned || aligned == first ||
+            reinterpret_cast<std::uintptr_t>(aligned) % alignment != 0 ||
+            scratch.allocate(2 * alignment, 1) ||
+            scratch.allocate(1, 3) ||
+            (next = scratch.allocate(1, 1)) != aligned + 1)
+        {
+            std::cerr << "Scratch alignment or allocation bounds check failed\n";
+            return 1;
+        }
+        *first = std::byte{0x5a};
+        *aligned = std::byte{0xa5};
+        auto* tail = scratch.allocate(1, 1);
+        scratch.deallocate(first);
+        scratch.deallocate(aligned);
+        scratch.deallocate(next);
+        auto* extra = scratch.allocate(1, 1);
+        if (tail != aligned + 2 || extra != aligned + 3)
+            return 1;
+        scratch.deallocate(extra);
+        scratch.deallocate(tail);
+        if (scratch.allocate(1, 1) != first)
+            return 1;
+        constexpr std::size_t blockSize = 192 * 1024;
+        PageScratch growth(256 * 1024);
+        auto* live = static_cast<std::byte*>(growth.allocate(1, 1));
+        auto* block = static_cast<std::byte*>(growth.allocate(blockSize, 1));
+        if (!live || !block)
+            return 1;
+        *live = std::byte{0x5a};
+        auto* lastByte = block + blockSize - 1;
+        *lastByte = std::byte{0xa5};
+        growth.deallocate(block);
+        MEMORY_BASIC_INFORMATION region{};
+        if (!VirtualQuery(lastByte, &region, sizeof(region)) || region.State != MEM_RESERVE ||
+            growth.allocate(blockSize, 1) != block || *lastByte != std::byte{0} ||
+            *live != std::byte{0x5a})
+        {
+            std::cerr << "Scratch tail decommit or recommit failed\n";
+            return 1;
+        }
+        auto& localHeap = thread_scrap_heap();
+        auto* localAllocation = localHeap.allocate(1, 1);
+        void* workerAllocation = nullptr;
+        bool separateHeap = false;
+        std::thread worker([&] {
+            auto& heap = thread_scrap_heap();
+            separateHeap = &heap != &localHeap && &heap == &thread_scrap_heap();
+            workerAllocation = heap.allocate(1, 1);
+        });
+        worker.join();
+        if (!localAllocation || !workerAllocation || !separateHeap ||
+            !VirtualQuery(workerAllocation, &region, sizeof(region)) || region.State != MEM_FREE)
+        {
+            std::cerr << "Thread scratch heap isolation or cleanup failed\n";
+            return 1;
+        }
+        localHeap.deallocate(localAllocation);
+        std::cout << "Verified thread scratch heap isolation and cleanup\n";
+        std::cout << "Verified scratch tail decommit and zeroed recommit\n";
+        std::cout << "Verified 1 MiB scratch alignment at virtual address 0x"
+                  << std::hex << reinterpret_cast<std::uintptr_t>(aligned) << std::dec
+                  << " and rejected invalid requests\n";
+        std::cout << "Committed, decommitted, and recommitted a page at offset "
+                  << highOffset << " bytes\n";
+        return 0;
+    }
+    if (argc == 3 && command == "--pack-save-ref")
+    {
+        std::uint32_t value{};
+        if (!parse_form_id(argv[2], value))
+        {
+            std::cerr << "Expected a hexadecimal map value\n";
+            return 2;
+        }
+        const auto packed = pack_save_ref(value);
+        if (!packed)
+        {
+            std::cerr << "Map value exceeds the 23-bit reference payload\n";
+            return 1;
+        }
+        const auto token = (static_cast<std::uint32_t>((*packed)[0]) << 16) |
+                           (static_cast<std::uint32_t>((*packed)[1]) << 8) | (*packed)[2];
+        std::cout << "Packed reference 0x" << std::hex << std::setw(6) << std::setfill('0')
+                  << token << '\n';
+        return 0;
+    }
+    if (argc == 4 && command == "--resolve-save-ref")
+    {
+        std::uint32_t token{};
+        if (!parse_form_id(argv[3], token) || token > 0x00ffffff)
+        {
+            std::cerr << "Expected a 24-bit hexadecimal save reference\n";
+            return 2;
+        }
+        const PackedSaveRef bytes{static_cast<std::uint8_t>(token >> 16),
+                                  static_cast<std::uint8_t>(token >> 8),
+                                  static_cast<std::uint8_t>(token)};
+        const auto resolved = resolve_saved_ref(argv[2], bytes);
+        if (!resolved.formId)
+        {
+            std::cerr << resolved.error << '\n';
+            return 1;
+        }
+        std::cout << "Saved FormID 0x" << std::hex << *resolved.formId << '\n';
+        return 0;
+    }
+    if (argc >= 5 && command == "--remap-save-form")
+    {
+        FormId requested{};
+        if (!parse_form_id(argv[3], requested))
+        {
+            std::cerr << "Expected a 32-bit hexadecimal FormID\n";
+            return 2;
+        }
+        const auto save = inspect_save_index(argv[2]);
+        const auto result = remap_save_form(save, {argv + 4, argv + argc}, requested);
+        if (!result.formId)
+        {
+            std::cerr << result.error << '\n';
+            return 1;
+        }
+        std::cout << "Remapped FormID 0x" << std::hex << *result.formId << std::dec << '\n';
+        return 0;
+    }
+    if ((argc == 3 || argc == 4) && command == "--inspect-save")
+    {
+        std::optional<std::uint32_t> index;
+        if (argc == 4)
+        {
+            const std::string_view argument(argv[3]);
+            const auto end = argument.data() + argument.size();
+            std::uint32_t value{};
+            const auto parsed = std::from_chars(argument.data(), end, value);
+            if (parsed.ec != std::errc{} || parsed.ptr != end)
+            {
+                std::cerr << "Expected a zero-based decimal FormID table index\n";
+                return 2;
+            }
+            index = value;
+        }
+        const auto save = inspect_save_index(argv[2], index);
+        if (!save.error.empty())
+        {
+            std::cerr << save.error << '\n';
+            return 1;
+        }
+        std::cout << "Save plugins: " << save.plugins.size() << '\n'
+                  << "FormID table at " << save.formTableOffset << ", "
+                  << save.formCount << " entries\n";
+        if (save.selectedFormId)
+            std::cout << "FormID at index " << *index << ": 0x"
+                      << std::hex << *save.selectedFormId << std::dec << '\n';
+        return 0;
+    }
+    if (argc >= 4 && command == "--find-loaded-form")
+    {
+        FormId requested{};
+        if (!parse_form_id(argv[2], requested))
+        {
+            std::cerr << "Expected a 32-bit hexadecimal FormID\n";
+            return 2;
+        }
+        const auto result = find_loaded_form({argv + 3, argv + argc}, requested);
+        if (!result.error.empty())
+        {
+            std::cerr << result.error << '\n';
+            return 1;
+        }
+        std::cout << "Found " << result.matches.size() << " plugin records\n";
+        for (const auto& match : result.matches)
+        {
+            const auto& record = match.record;
+            std::cout << (&match == &result.matches.back() ? "Winning " : "Overridden ")
+                      << std::string_view(record.type.data(), record.type.size()) << " in " << match.plugin
+                      << ", file-local ID 0x" << std::hex << record.formId
+                      << ", payload at 0x" << record.payloadOffset << std::dec << '\n';
+        }
+        return 0;
+    }
+
+    if (argc >= 4 && command == "--resolve-plugin-form")
+    {
+        FormId requested{};
+        if (!parse_form_id(argv[2], requested))
+        {
+            std::cerr << "Expected a 32-bit hexadecimal FormID\n";
+            return 2;
+        }
+        const auto result = resolve_plugin_form_id({argv + 3, argv + argc}, requested);
+        if (!result.error.empty())
+        {
+            std::cerr << result.error << '\n';
+            return 1;
+        }
+        std::cout << "Resolved FormID 0x" << std::hex << result.formId << std::dec
+                  << " (" << result.owner << ")\n";
+        return 0;
+    }
+    const bool readPayload = command == "--read-plugin-record";
+    if (((argc == 3 || argc == 4) && command == "--index-plugin") || (argc == 4 && readPayload))
+    {
+        FormId requested{};
+        if (argc == 4 && !parse_form_id(argv[3], requested))
+        {
+            std::cerr << "Expected a 32-bit hexadecimal FormID\n";
+            return 2;
+        }
+        const auto started = read_monitor_ticks();
+        const auto index = index_plugin(argv[2]);
+        log_monitor_ticks("Plugin index", started, read_monitor_ticks());
+        if (!index.error.empty())
+        {
+            std::cerr << index.error << '\n';
+            if (g_log) g_log << index.error << std::endl;
+            return 1;
+        }
+        std::cout << "Indexed " << index.records.size() << " records in "
+                  << index.groupCount << " groups\n";
+        if (argc == 4)
+        {
+            auto match = std::lower_bound(index.records.begin(), index.records.end(), requested,
+                                          [](const PluginRecord& record, FormId id) { return record.formId < id; });
+            if (match == index.records.end() || match->formId != requested)
+            {
+                std::cerr << "FormID not found in this plugin\n";
+                return 1;
+            }
+            for (; match != index.records.end() && match->formId == requested; ++match)
+            {
+                std::cout << std::string_view(match->type.data(), match->type.size())
+                          << " payload at 0x" << std::hex << match->payloadOffset
+                          << ", flags 0x" << match->flags << std::dec
+                          << ", " << match->payloadSize << " bytes\n";
+                if (readPayload)
+                {
+                    const auto payload = read_plugin_record(argv[2], *match);
+                    if (!payload.error.empty())
+                    {
+                        std::cerr << payload.error << '\n';
+                        return 1;
+                    }
+                    std::cout << "Read " << payload.bytes.size() << " decoded bytes\n";
+                    const auto fields = index_plugin_subrecords(payload.bytes);
+                    if (!fields.error.empty())
+                    {
+                        std::cerr << fields.error << '\n';
+                        return 1;
+                    }
+                    for (const auto& field : fields.fields)
+                        std::cout << "  " << std::string_view(field.type.data(), field.type.size())
+                                  << " at +" << field.payloadOffset << ", " << field.payloadSize << " bytes\n";
+                }
+            }
+        }
+        return 0;
+    }
+
+    if (argc == 3 && std::string(argv[1]) == "--inspect-plugin")
+    {
+        const auto result = read_plugin_header(argv[2]);
+        if (!result.valid)
+        {
+            std::cerr << result.error << '\n';
+            if (g_log) g_log << result.error << std::endl;
+            return 1;
+        }
+        std::ostringstream report;
+        report << "TES4 header valid\n"
+               << "Format version: " << std::fixed << std::setprecision(2) << result.header.formatVersion << '\n'
+               << "Records: " << result.header.recordCount << '\n'
+               << "Next object ID: 0x" << std::hex << result.header.nextObjectId << std::dec << '\n'
+               << "Form ID: 0x" << std::hex << result.header.formId << std::dec << '\n'
+               << "Record flags: 0x" << std::hex << result.header.recordFlags << std::dec << '\n'
+               << "Masters: " << result.header.masters.size();
+        for (const auto& master : result.header.masters)
+            report << '\n' << "  " << master.name << " (" << master.declaredFileSize << " bytes)";
+        std::cout << report.str() << '\n';
+        if (g_log) g_log << report.str() << std::endl;
+        return 0;
+    }
+
+    if ((argc == 4 && command == "--read-bsa-entry") ||
+        ((argc == 4 || argc == 5) && command == "--inspect-nif-entry"))
+    {
+        std::optional<std::uint32_t> nodeBlock;
+        if (argc == 5)
+        {
+            const std::string_view arg(argv[4]);
+            std::uint32_t number{};
+            const auto end = arg.data() + arg.size();
+            const auto parsed = std::from_chars(arg.data(), end, number);
+            if (parsed.ec != std::errc{} || parsed.ptr != end)
+            {
+                std::cerr << "Expected a decimal NiNode block index\n";
+                return 2;
+            }
+            nodeBlock = number;
+        }
+        const auto archive = index_bsa_archive(argv[2]);
+        if (!archive.valid)
+        {
+            std::cerr << archive.error << '\n';
+            return 1;
+        }
+        const std::string wanted = argv[3];
+        const auto found = std::find_if(archive.files.begin(), archive.files.end(), [&wanted](const auto& file) {
+            return file.path == wanted;
+        });
+        if (found == archive.files.end())
+        {
+            std::cerr << "BSA entry not found\n";
+            return 1;
+        }
+        const auto started = read_monitor_ticks();
+        const auto content = read_bsa_entry(argv[2], archive.info, *found);
+        log_monitor_ticks("BSA entry read", started, read_monitor_ticks());
+        if (!content.valid)
+        {
+            std::cerr << content.error << '\n';
+            return 1;
+        }
+        std::cout << "Read " << content.bytes.size() << " bytes from " << found->path << '\n';
+        if (command == "--inspect-nif-entry")
+        {
+            const auto index = index_nif(content.bytes);
+            if (!index.error.empty())
+            {
+                std::cerr << index.error << '\n';
+                return 1;
+            }
+            std::cout << "Bethesda version " << index.bethesdaVersion << ", " << index.blocks.size()
+                      << " blocks, " << index.types.size() << " types, " << index.roots.size() << " root slots\n";
+            if (nodeBlock || (index.bethesdaVersion >= 28 && index.bethesdaVersion <= 34))
+            {
+                const auto scene = read_nif_node_links(content.bytes, index);
+                if (!scene.error.empty())
+                {
+                    std::cerr << scene.error << '\n';
+                    return 1;
+                }
+                std::size_t childSlots = 0;
+                for (const auto& node : scene.nodes)
+                    childSlots += node.children.size();
+                std::cout << "Validated " << childSlots << " child slots in "
+                          << scene.nodes.size() << " NiNode blocks\n";
+                if (nodeBlock)
+                {
+                    const auto node = std::find_if(scene.nodes.begin(), scene.nodes.end(), [&](const auto& entry) {
+                        return entry.node == *nodeBlock;
+                    });
+                    if (node == scene.nodes.end())
+                    {
+                        std::cerr << "Block is missing or is not a plain NiNode\n";
+                        return 1;
+                    }
+                    const auto& local = node->local;
+                    std::cout << "Node " << node->node << " flags 0x" << std::hex << node->flags << std::dec
+                              << "\nTranslation: " << local.translation[0] << ' ' << local.translation[1]
+                              << ' ' << local.translation[2] << "\nRotation:";
+                    for (const auto component : local.rotation)
+                        std::cout << ' ' << component;
+                    std::cout << "\nScale: " << local.scale << '\n';
+                    const auto world = nif_node_world_transform(scene, node->node);
+                    if (!world.error.empty())
+                    {
+                        std::cerr << world.error << '\n';
+                        return 1;
+                    }
+                    if (world.rooted)
+                    {
+                        std::cout << "World translation: " << world.transform.translation[0] << ' '
+                                  << world.transform.translation[1] << ' ' << world.transform.translation[2]
+                                  << "\nWorld rotation:";
+                        for (const auto component : world.transform.rotation)
+                            std::cout << ' ' << component;
+                        std::cout << "\nWorld scale: " << world.transform.scale << '\n';
+                    }
+                    else
+                    {
+                        std::cout << "World transform unavailable: plain NiNode chain does not reach a file root\n";
+                    }
+                }
+                const auto animation = read_nif_animation_links(content.bytes, index);
+                if (!animation.error.empty())
+                {
+                    std::cerr << animation.error << '\n';
+                    return 1;
+                }
+                if (!animation.sequences.empty())
+                {
+                    std::size_t tracks = 0;
+                    for (const auto& sequence : animation.sequences)
+                        tracks += sequence.tracks.size();
+                    std::cout << "Validated " << tracks << " tracks in "
+                              << animation.sequences.size() << " controller sequences\n";
+                }
+            }
+        }
+        return 0;
+    }
+
+    if (argc != 2)
+    {
+        std::cerr << "Usage: fnv64_x64 <Fallout New Vegas Data directory>\n"
+                  << "       fnv64_x64 --inspect-plugin <plugin.esm|plugin.esp>\n"
+                  << "       fnv64_x64 --inspect-save <save.fos> [decimal-table-index]\n"
+                  << "       fnv64_x64 --index-save-changes <save.fos>\n"
+                  << "       fnv64_x64 --find-save-changes <save.fos> <hex-form-id>\n"
+                  << "       fnv64_x64 --verify-save-change-headers <save.fos>\n"
+                  << "       fnv64_x64 --check-virtual-pages\n"
+                  << "       fnv64_x64 --check-crash-dump\n"
+                  << "       fnv64_x64 --remap-save-form <save.fos> <hex-form-id> <active-plugin-names...>\n"
+                  << "       fnv64_x64 --pack-save-ref <hex-table-index-or-created-id>\n"
+                  << "       fnv64_x64 --resolve-save-ref <save.fos> <hex-reference>\n"
+                  << "       fnv64_x64 --index-plugin <plugin.esm|plugin.esp> [hex-form-id]\n"
+                  << "       fnv64_x64 --read-plugin-record <plugin.esm|plugin.esp> <hex-form-id>\n"
+                  << "       fnv64_x64 --resolve-plugin-form <hex-form-id> <plugins-in-order...>\n"
+                  << "       fnv64_x64 --find-loaded-form <hex-form-id> <plugins-in-order...>\n"
+                  << "       fnv64_x64 --inspect-bsa <archive.bsa>\n"
+                  << "       fnv64_x64 --list-bsa <archive.bsa>\n"
+                  << "       fnv64_x64 --check-bsa <archive.bsa>\n";
+        std::cerr << "       fnv64_x64 --read-bsa-entry <archive.bsa> <entry-path>\n";
+        std::cerr << "       fnv64_x64 --inspect-nif-entry <archive.bsa> <mesh.nif|animation.kf> [decimal-node-block]\n";
+        return 2;
+    }
+
+    const fs::path dataDirectory = fs::u8path(argv[1]);
+    std::error_code error;
+    if (!fs::is_directory(dataDirectory, error))
+    {
+        std::cerr << "Not a readable Data directory: " << dataDirectory.u8string();
+        if (error)
+            std::cerr << " (" << error.message() << ')';
+        std::cerr << '\n';
+        if (g_log) g_log << "Not a readable Data directory: " << dataDirectory.u8string() << std::endl;
+        return 2;
+    }
+
+    std::size_t regularFiles = 0;
+    std::size_t directories = 0;
+    std::uintmax_t totalBytes = 0;
+
+    fs::recursive_directory_iterator it(dataDirectory, fs::directory_options::skip_permission_denied, error);
+    const fs::recursive_directory_iterator end;
+    for (; it != end; it.increment(error))
+    {
+        if (error)
+        {
+            std::cerr << "Warning: skipped an entry: " << error.message() << '\n';
+            error.clear();
+            continue;
+        }
+
+        const auto status = it->symlink_status(error);
+        if (error)
+        {
+            error.clear();
+            continue;
+        }
+
+        if (fs::is_symlink(status))
+        {
+            it.disable_recursion_pending();
+        }
+        else if (fs::is_directory(status))
+        {
+            ++directories;
+        }
+        else if (fs::is_regular_file(status))
+        {
+            ++regularFiles;
+            const auto bytes = it->file_size(error);
+            if (!error)
+                totalBytes += bytes;
+            else
+                error.clear();
+        }
+    }
+
+    if (error)
+    {
+        std::cerr << "Could not finish scanning the Data directory: " << error.message() << '\n';
+        return 1;
+    }
+
+    std::cout << "FNV64 x64 startup: filesystem access works\n"
+              << "Pointer width: " << sizeof(void*) * 8 << " bits\n"
+              << "Data directory: " << dataDirectory.u8string() << '\n'
+              << "Subdirectories: " << directories << '\n'
+              << "Regular files: " << regularFiles << '\n'
+              << "Total file size: " << totalBytes << " bytes\n";
+    if (g_log)
+        g_log << "Data directory: " << dataDirectory.u8string() << "\n"
+              << "Subdirectories: " << directories << "\n"
+              << "Regular files: " << regularFiles << "\n"
+              << "Total file size: " << totalBytes << " bytes" << std::endl;
+    return 0;
+}
