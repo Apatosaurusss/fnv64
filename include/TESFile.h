@@ -269,8 +269,8 @@ public:
     unsigned int GetChunkID();
     bool GetChunkData();
     bool GetNextChunk();
-    bool GetByteAt428();
-    Flt& GetField418();
+    bool GetByteAt428();            // reads the member at +0x428: bCached
+    Flt& GetField418();             // returns the member at +0x418: cSummary, typed Flt& and used as a menu label
     static char* IsTempIDLoadable();
     const char* GetName();
     void GetZeroByte();
@@ -280,9 +280,9 @@ public:
     TESRecordHeader* GetRecordHeader();
     void SetBufferSize(int);
     bool HasMasterFileChanged();
-    unsigned int GetFieldAt3E0();
+    unsigned int GetFieldAt3E0();   // reads +0x3e0: the HEDR record count (fileHeaderInfo.m_uiRecordCount)
     void ReadTESInfo(TESForm*, CHUNK_ID);
     TESFile* GetFileByIndex(unsigned int);
-    unsigned int GetField25C();
+    unsigned int GetField25C();     // reads the member at +0x25c: m_actualChunkSize
 };
 #pragma pack(pop)
