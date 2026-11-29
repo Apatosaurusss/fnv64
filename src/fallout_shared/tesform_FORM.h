@@ -2,6 +2,8 @@
 #define FNV_UNIT_TESFORM_FORM_H
 
 #include "tesform_layout_support.h"
+// Layout view of include/FormRecordHeader.h for units built without the shared headers. Keep the field names, the
+// offsets and the asserts below in step with it.
 class FormRecordHeader
 {
   public:

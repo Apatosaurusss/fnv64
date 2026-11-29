@@ -180,7 +180,7 @@ unsigned int GetKeyForNavMeshInfo(NavMeshInfo* apNavMeshInfo)
 // @fnv 0x00473210
 void TESFile::SetCompileIndex(unsigned char index)
 {
- fileHeaderInfo.m_uiThirdUnsignedValue = (static_cast<unsigned int>(index) << 24) | (fileHeaderInfo.m_uiThirdUnsignedValue & 0x00ffffff);
+ fileHeaderInfo.m_uiNextObjectID = (static_cast<unsigned int>(index) << 24) | (fileHeaderInfo.m_uiNextObjectID & 0x00ffffff);
  cCompileIndex = index;
 }
 
