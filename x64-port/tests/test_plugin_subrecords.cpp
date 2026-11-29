@@ -31,7 +31,7 @@ TEST_CASE(plugin_subrecords_report_types_sizes_and_offsets)
 
     const auto index = index_plugin_subrecords(payload);
     CHECK(index.error.empty());
-    CHECK_EQ(index.fields.size(), 2);
+    CHECK_EQ(index.fields.size(), 2u);
     CHECK_EQ(std::string(index.fields[0].type.data(), 4), std::string("EDID"));
     CHECK_EQ(index.fields[0].payloadOffset, 6);
     CHECK_EQ(index.fields[0].payloadSize, 4);
@@ -62,7 +62,7 @@ TEST_CASE(plugin_subrecords_apply_an_extended_size_to_the_following_field)
 
     const auto index = index_plugin_subrecords(payload);
     CHECK(index.error.empty());
-    CHECK_EQ(index.fields.size(), 1);
+    CHECK_EQ(index.fields.size(), 1u);
     CHECK_EQ(std::string(index.fields[0].type.data(), 4), std::string("DATA"));
     CHECK_EQ(index.fields[0].payloadOffset, 16);
     CHECK_EQ(index.fields[0].payloadSize, 8);
