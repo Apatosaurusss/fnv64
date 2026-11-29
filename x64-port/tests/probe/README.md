@@ -30,3 +30,25 @@ parameter handler, which needs stubbing. The success path is enough to identify 
 - Error paths frequently call `_invalid_parameter` or raise; expect a fault and treat the success path as the result.
 - This executes the original machine code, so it belongs to the same research category as reading the bytes for
   comparison. It is not a way to run the game.
+
+## Hashes, checked against the function itself
+
+`bsa_hash.cpp` implements the archive name hash. Its algorithm is public BSA format documentation, so the interesting
+question is not whether it matches a description but whether it matches **this** executable. `hash_corpus.py` calls the
+original `ComputeNameHash` (`0x00afd4e0`) once per line, and the port prints the same values:
+
+```powershell
+python x64-port\tests\probe\hash_corpus.py "C:\Program Files\GOG Galaxy\Games\Fallout New Vegas\FalloutNV.exe" corpus.txt > original.txt
+fnv64_hash_driver.exe corpus.txt > port.txt
+fc port.txt original.txt
+```
+
+Corpus: the file and folder names of `Fallout - Misc.bsa` and `Update.bsa` — 254 entries, 32 of them folders — taken
+from `fnv64_x64 --list-bsa`. Result: **0 differences**.
+
+Two facts that the description alone got wrong here, both found by this comparison before the tests were written:
+
+- the high dword **adds** the two rolling hashes rather than chaining them, and the stem slice stops three characters
+  before the end, not two;
+- a file record hashes its **name**, not the folder path, so `menus\tutorial_menu.xml` hashes as `tutorial_menu` plus
+  `.xml`.
