@@ -313,9 +313,9 @@ TESFile::TESFile(const char* ppath, const char* pfilename, NiFile::OpenMode acce
     memset(&DeletedFormTime, 0, 8);
     m_actualChunkSize = 0;
     m_currentchunkID = (CHUNK_ID)0;
-    memset(&fileHeaderInfo.m_fRecordValue, 0, 0xC);
-    fileHeaderInfo.m_uiThirdUnsignedValue = 0x800;
-    fileHeaderInfo.m_fRecordValue = DAT_01019dd4;
+    memset(&fileHeaderInfo.m_fVersion, 0, 0xC);
+    fileHeaderInfo.m_uiNextObjectID = 0x800;
+    fileHeaderInfo.m_fVersion = DAT_01019dd4;
     if (!((TESFile*)this)->OpenTES(ppath, pfilename, accessmode, false))
         return;
     if ((m_FileInfo.nFileSizeHigh != 0 || m_FileInfo.nFileSizeLow != 0) && FUN_00471400(this) != 0)
@@ -1159,11 +1159,11 @@ int TESFile::ReadTESInfo()
             GetChunkData((char*)this + 0x3dc, 0xc);
             if (IsEndianConversionRequired())
                 ((ContainerItemExtraFileData*)((char*)this + 0x3dc))->Endian();
-            if (fileHeaderInfo.m_uiThirdUnsignedValue <= 0x7ff)
-                fileHeaderInfo.m_uiThirdUnsignedValue = 0x800;
-            fileHeaderInfo.m_uiThirdUnsignedValue =
+            if (fileHeaderInfo.m_uiNextObjectID <= 0x7ff)
+                fileHeaderInfo.m_uiNextObjectID = 0x800;
+            fileHeaderInfo.m_uiNextObjectID =
                 (*((unsigned char*)this + 0x40c) << 24) |
-                (fileHeaderInfo.m_uiThirdUnsignedValue & (unsigned int)&fnv_00471400::DAT_00ffffff);
+                (fileHeaderInfo.m_uiNextObjectID & (unsigned int)&fnv_00471400::DAT_00ffffff);
             break;
             break;
         case 0x4d414e43: {
@@ -1512,7 +1512,7 @@ int TESFile::WriteFormContents(TESForm* apParam)
     result = this->EasyWrite(((Fun472Param*)apParam)->Probe1(), ((Fun472Param*)apParam)->Probe2());
     if (((Fun472Param*)apParam)->Probe1() && ((Fun472Param*)apParam)->Probe2())
     {
-        fileHeaderInfo.m_uiFileRecordTotal++;
+        fileHeaderInfo.m_uiRecordCount++;
     }
     ((Fun472Param*)apParam)->TESForm_FreeFormBuffer();
     return result;
@@ -1576,7 +1576,7 @@ void TESFile::GetAnimationSequence(FormRecordHeader* apNewGroupData)
             m_pFile->Seek(0, g_dat010a2488);
             tmp->m_18 = m_pFile->GetFilePosition();
             EasyWrite(tmp, 0x18);
-            fileHeaderInfo.m_uiFileRecordTotal = fileHeaderInfo.m_uiFileRecordTotal + 1;
+            fileHeaderInfo.m_uiRecordCount = fileHeaderInfo.m_uiRecordCount + 1;
         }
     }
 }
@@ -1870,7 +1870,7 @@ bool TESFile::HasMasterFileChanged()
 // pdb locals: retVal
 int TESFile::RewriteFormHeader()
 {
-    fileHeaderInfo.m_uiFileRecordTotal++;
+    fileHeaderInfo.m_uiRecordCount++;
     m_saveform.length = m_savechunkoffset;
     reinterpret_cast<BSFile*>(m_pFile)->Seek(m_saveformoffset, DAT_010a2480);
     int result = EasyWrite(&m_saveform, 0x18);
