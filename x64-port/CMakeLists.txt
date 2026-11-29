@@ -52,3 +52,12 @@ if(FNV64_BUILD_TESTS)
     add_test(NAME unit COMMAND fnv64_x64_tests)
     add_test(NAME virtual_pages_cli COMMAND fnv64_x64 --check-virtual-pages)
 endif()
+
+# Drivers that run the same inputs through the reference source and the port; see tests/differential/README.md.
+option(FNV64_BUILD_DIFFERENTIAL "Build the drivers that compare the port with the reference" OFF)
+if(FNV64_BUILD_DIFFERENTIAL)
+    add_executable(fnv64_path_port_driver tests/differential/driver_port.cpp)
+    target_link_libraries(fnv64_path_port_driver PRIVATE fnv64_core)
+    target_compile_features(fnv64_path_port_driver PRIVATE cxx_std_17)
+    fnv64_warnings(fnv64_path_port_driver)
+endif()

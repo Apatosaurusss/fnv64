@@ -21,3 +21,8 @@ bool path_is_relative(const char* path);
 // Returns the pointer past a UNC, root or drive prefix. The reference added one past strchr without a null check; here
 // a malformed UNC path with no separator returns the terminator instead.
 char* path_skip_prefix(char* path);
+
+// Joins base and relative with a separator when needed, removes "\.." segments, and returns the resulting length.
+// Returns 0 and an empty string when the buffer is too small. A null or empty base is rejected instead of reading
+// before the start of the string, which the reference does.
+std::size_t path_build_absolute(char* out, std::size_t outSize, const char* relative, const char* base);
