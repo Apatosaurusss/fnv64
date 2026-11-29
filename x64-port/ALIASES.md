@@ -98,3 +98,18 @@ already contains the calls at these addresses, and compare outputs; if a port re
 corpus, the alias was resolved correctly for that use. The census decides the **order**: a function whose unit calls
 `0x00ec7c6b` (108 sites) or `0x00ec7230` (59) is worth a corpus; one that calls a single `FUN_00ec31xx` STL helper is
 not, until something forces it.
+## Resolved by execution
+
+Two of the three hot entries in the table above were settled by running the original bytes rather than reading them
+(`tests/probe/`):
+
+| Address | Was | Is |
+| --- | --- | --- |
+| `0x00ec7c6b` | `_memmove_s`, 108 call sites, no symbol anywhere | **not a function.** `0x00ec7c66` is `memcpy_s`, whose prologue is the hotpatch form `8b ff 55 8b ec`; `0x00ec7c6b` is its body five bytes in and reads `[ebp+0x14]`. Called cold it faults; called through `0x00ec7c66` it copies and returns 0. Nothing separate to port. |
+| `0x00ec7230` | `memcpy`, 59 call sites | **overlap-safe.** With `dst = src + 4` it produces the buffered result, so it is `memmove` behaviour. Ports may treat it as `memmove`. |
+
+That leaves `0x00ec9774` (27 calls, presumed `fprintf`) as the largest unproven routine. It takes a `FILE*`, so the
+probe needs a mapped `FILE` structure or a stub for its error path before it can run.
+
+The lesson generalises: an address that is five bytes past a bound function is usually that function's hotpatch body
+or a jump thunk, not a second function. Check the bytes before inventing an identity for it.
