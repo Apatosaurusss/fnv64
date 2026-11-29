@@ -20,6 +20,8 @@ Ripgrep source scans over `src/` and `include/` on the date above found:
 
 Counts are textual triage signals, not unique defects: generated variants, declarations, comments, and repeated references are included. Representative high-risk sites include pointer narrowing in `src/bgsencounterzone.cpp`, `src/fallout/magic/activeeffect.cpp`, and `src/fallout/misc/saveload/bgsreconstructformsinallfilesmap.cpp`; assembly appears in `src/bssystemutilities/bsdiscbootsystemutility.cpp` and Havok units. Several reconstructed functions deliberately use `this + 0xNN` and hard-coded vtable indices. Those offsets are reference evidence, not a portable class definition.
 
+Run `python tools/audit_x64.py` to regenerate file-and-line examples for pointer casts, x86 calling conventions, decompiler names, and four-byte manual padding. Use `--json` for the full machine-readable inventory. The scan is deliberately read-only; it does not rewrite the byte-match sources.
+
 ## x64 target audit
 
 | Area | Current state |

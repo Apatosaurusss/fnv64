@@ -1,6 +1,7 @@
 #include "form_store.hpp"
 
 #include <algorithm>
+#include <limits>
 
 FormHandle FormStore::make_handle(std::size_t index, std::uint8_t generation) noexcept
 {
@@ -65,11 +66,14 @@ bool FormStore::remove(FormHandle handle)
     slot.live = false;
     slot.form = nullptr;
     slot.id = 0;
-    // Generation 0 is never used, so wrap back to 1.
-    slot.generation = static_cast<std::uint8_t>(slot.generation + 1);
-    if (slot.generation == 0)
-        slot.generation = 1;
-    free_slots_.push_back(index);
+    // Retire the slot instead of wrapping: an old handle must never become valid again.
+    if (slot.generation == std::numeric_limits<std::uint8_t>::max())
+        slot.generation = 0;
+    else
+    {
+        ++slot.generation;
+        free_slots_.push_back(index);
+    }
     return true;
 }
 

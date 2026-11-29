@@ -1,6 +1,8 @@
 #include "collision.hpp"
 #include "test_support.hpp"
 
+#include <limits>
+
 namespace
 {
 // Unit triangle in the z = 0 plane, wound so that a ray pointing down -z hits the front face.
@@ -68,6 +70,17 @@ TEST_CASE(ray_triangle_rejects_a_degenerate_triangle)
     const auto result = intersect_ray_triangle(make_point3(0.5f, 0.5f, 1.0f), kDown, collinear0, collinear1,
                                                collinear2, false);
     CHECK_EQ(result.hit, false);
+}
+
+TEST_CASE(ray_triangle_rejects_non_finite_inputs)
+{
+    const auto nan = std::numeric_limits<float>::quiet_NaN();
+    const auto result = intersect_ray_triangle(make_point3(nan, 0.25f, 1.0f), kDown, kVertex0, kVertex1, kVertex2,
+                                               false);
+    CHECK_EQ(result.hit, false);
+    CHECK_EQ(result.t, 0.0f);
+    CHECK_EQ(result.u, 0.0f);
+    CHECK_EQ(result.v, 0.0f);
 }
 
 TEST_CASE(ray_triangle_hit_point_follows_the_ray)

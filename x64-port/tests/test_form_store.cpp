@@ -81,6 +81,25 @@ TEST_CASE(form_store_slot_reuse_cannot_alias_an_old_handle)
     CHECK_EQ(store.get(second), static_cast<void*>(&anchor_b));
 }
 
+TEST_CASE(form_store_retires_a_slot_before_generation_wrap)
+{
+    FormStore store;
+    const auto first = store.add(0x00010000, &anchor_a);
+    auto current = first;
+    for (std::uint32_t cycle = 0; cycle < 255; ++cycle)
+    {
+        CHECK(store.remove(current));
+        CHECK_EQ(store.get(first), nullptr);
+        if (cycle != 254)
+            current = store.add(0x00020000 + cycle, &anchor_b);
+    }
+
+    const auto afterRetirement = store.add(0x00030000, &anchor_b);
+    CHECK(afterRetirement != first);
+    CHECK_EQ(store.get(first), nullptr);
+    CHECK_EQ(store.get(afterRetirement), static_cast<void*>(&anchor_b));
+}
+
 TEST_CASE(form_store_lists_ids_in_order)
 {
     FormStore store;

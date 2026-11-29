@@ -60,6 +60,7 @@ BsaArchiveResult index_bsa_archive(const std::string& path)
     struct FolderRecord
     {
         std::uint32_t count;
+        std::uint32_t dataOffset;
     };
     std::vector<FolderRecord> folders;
     folders.reserve(result.info.directoryCount);
@@ -76,22 +77,30 @@ BsaArchiveResult index_bsa_archive(const std::string& path)
             result.error = "Truncated BSA folder table";
             return result;
         }
-        folders.push_back({read_u32(record.data(), 8)});
+        folders.push_back({read_u32(record.data(), 8), read_u32(record.data(), 12)});
     }
 
     std::vector<std::string> directoryNames;
     directoryNames.reserve(folders.size());
     std::vector<std::vector<std::uint8_t>> fileRecords(folders.size());
-    if (!input.seek(tableStart + tableBytes))
-    {
-        result.error = "Cannot seek to BSA folder data";
-        return result;
-    }
-
     std::uint64_t totalFiles = 0;
     std::uint64_t fileNameTableOffset = tableStart + tableBytes;
     for (std::size_t i = 0; i < folders.size(); ++i)
     {
+        // v103/v104 folder offsets include the filename table length in their base.
+        if (folders[i].dataOffset < result.info.fileNamesLength)
+        {
+            result.error = "Invalid BSA folder data offset";
+            return result;
+        }
+        const auto folderOffset = static_cast<std::uint64_t>(folders[i].dataOffset) -
+                                  result.info.fileNamesLength;
+        if (folderOffset < tableStart + tableBytes || folderOffset > fileSize || !input.seek(folderOffset))
+        {
+            result.error = "BSA folder data offset exceeds archive bounds";
+            return result;
+        }
+
         std::string directoryName;
         if (result.info.archiveFlags & kDirectoryNamesFlag)
         {
@@ -124,7 +133,7 @@ BsaArchiveResult index_bsa_archive(const std::string& path)
             result.error = "Truncated BSA file records";
             return result;
         }
-        fileNameTableOffset = input.position();
+        fileNameTableOffset = std::max(fileNameTableOffset, input.position());
         totalFiles += folders[i].count;
         if (totalFiles > result.info.fileCount)
         {

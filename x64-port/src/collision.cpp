@@ -5,6 +5,12 @@ RayTriangleResult intersect_ray_triangle(const Point3& origin, const Point3& dir
 {
     constexpr float kTolerance = 0.00001f;
 
+    const auto finite = [](const Point3& point) {
+        return std::isfinite(point.x) && std::isfinite(point.y) && std::isfinite(point.z);
+    };
+    if (!finite(origin) || !finite(direction) || !finite(vertex0) || !finite(vertex1) || !finite(vertex2))
+        return {};
+
     const Point3 edge1 = vertex1 - vertex0;
     const Point3 edge2 = vertex2 - vertex0;
     const Point3 pVec = cross(direction, edge2);

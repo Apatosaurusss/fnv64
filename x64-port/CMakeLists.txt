@@ -41,7 +41,7 @@ option(FNV64_BUILD_TESTS "Build the tests for the x64 target" ON)
 if(FNV64_BUILD_TESTS)
     enable_testing()
     add_executable(fnv64_x64_tests
-        tests/test_main.cpp tests/test_bsa_header.cpp tests/test_plugin_subrecords.cpp
+        tests/test_main.cpp tests/test_bsa_header.cpp tests/test_bsa_archive.cpp tests/test_plugin_subrecords.cpp
         tests/test_save_header.cpp tests/test_zlib.cpp tests/test_virtual_pages.cpp
         tests/test_form_store.cpp tests/test_path_util.cpp tests/test_point3.cpp tests/test_collision.cpp tests/test_bsa_hash.cpp)
     target_include_directories(fnv64_x64_tests PRIVATE tests)
