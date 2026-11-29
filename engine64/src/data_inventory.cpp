@@ -52,6 +52,7 @@ bool inspect_data_directory(
         if (extension == ".esm" || extension == ".esp" || extension == ".esl") {
             ++inventory.plugin_count;
         } else if (extension == ".bsa") {
+            inventory.bsa_archives.push_back(iterator->path());
             ++inventory.archive_count;
         }
     }
