@@ -1,0 +1,106 @@
+#include "path_util.hpp"
+#include "test_support.hpp"
+
+#include <cstring>
+#include <string>
+#include <vector>
+
+namespace
+{
+// The helpers mutate in place, so each case starts from a writable copy.
+std::vector<char> buffer(const std::string& text)
+{
+    std::vector<char> bytes(text.begin(), text.end());
+    bytes.push_back('\0');
+    return bytes;
+}
+
+std::string text_of(const std::vector<char>& bytes)
+{
+    return std::string(bytes.data());
+}
+} // namespace
+
+TEST_CASE(path_standardize_converts_and_collapses_separators)
+{
+    auto path = buffer("C:/Games//Fallout\\Data");
+    CHECK(path_standardize(path.data()));
+    CHECK_EQ(text_of(path), std::string("C:\\Games\\Fallout\\Data"));
+}
+
+TEST_CASE(path_standardize_keeps_the_unc_prefix_and_reports_no_change)
+{
+    auto unchanged = buffer("C:\\Games\\Fallout");
+    CHECK_EQ(path_standardize(unchanged.data()), false);
+    CHECK_EQ(text_of(unchanged), std::string("C:\\Games\\Fallout"));
+
+    // The first two separators are kept, later duplicates are not.
+    auto unc = buffer("\\\\server\\\\share");
+    CHECK(path_standardize(unc.data()));
+    CHECK_EQ(text_of(unc), std::string("\\\\server\\share"));
+}
+
+TEST_CASE(path_standardize_ignores_null_and_empty)
+{
+    CHECK_EQ(path_standardize(nullptr), false);
+    auto empty = buffer("");
+    CHECK_EQ(path_standardize(empty.data()), false);
+    CHECK_EQ(text_of(empty), std::string(""));
+}
+
+TEST_CASE(path_remove_dot_slash_shifts_the_tail)
+{
+    auto path = buffer("C:\\Games\\.\\Fallout");
+    path_remove_dot_slash(path.data());
+    CHECK_EQ(text_of(path), std::string("C:\\Games\\Fallout"));
+
+    auto repeated = buffer("C:\\a\\.\\b\\.\\c");
+    path_remove_dot_slash(repeated.data());
+    CHECK_EQ(text_of(repeated), std::string("C:\\a\\b\\c"));
+}
+
+TEST_CASE(path_remove_dot_slash_leaves_other_text_alone)
+{
+    auto path = buffer("C:\\Games\\..\\Fallout");
+    path_remove_dot_slash(path.data());
+    CHECK_EQ(text_of(path), std::string("C:\\Games\\..\\Fallout"));
+}
+
+TEST_CASE(path_is_relative_classifies_prefixes)
+{
+    CHECK_EQ(path_is_relative("data\\meshes"), true);
+    CHECK_EQ(path_is_relative(""), true);
+    CHECK_EQ(path_is_relative("a"), true);
+    CHECK_EQ(path_is_relative("\\data"), false);
+    CHECK_EQ(path_is_relative("/data"), false);
+    CHECK_EQ(path_is_relative("C:\\data"), false);
+    CHECK_EQ(path_is_relative("c:/data"), false);
+    CHECK_EQ(path_is_relative("1:\\data"), true);   // not a drive letter
+    CHECK_EQ(path_is_relative("::x"), true);
+}
+
+TEST_CASE(path_skip_prefix_handles_unc_root_and_drive)
+{
+    auto unc = buffer("\\\\server\\share\\data\\file.nif");
+    CHECK_EQ(std::string(path_skip_prefix(unc.data())), std::string("share\\data\\file.nif"));
+
+    auto rooted = buffer("\\data\\file.nif");
+    CHECK_EQ(std::string(path_skip_prefix(rooted.data())), std::string("data\\file.nif"));
+
+    auto drive = buffer("C:\\data\\file.nif");
+    CHECK_EQ(std::string(path_skip_prefix(drive.data())), std::string("data\\file.nif"));
+
+    // A drive letter without a separator still loses the two-character prefix, as in the reference.
+    auto bare = buffer("C:data");
+    CHECK_EQ(std::string(path_skip_prefix(bare.data())), std::string("data"));
+
+    auto relative = buffer("data\\file.nif");
+    CHECK_EQ(std::string(path_skip_prefix(relative.data())), std::string("data\\file.nif"));
+}
+
+TEST_CASE(path_skip_prefix_returns_the_terminator_for_a_broken_unc_path)
+{
+    auto broken = buffer("\\\\server");
+    const char* result = path_skip_prefix(broken.data());
+    CHECK_EQ(*result, '\0');
+}
