@@ -43,9 +43,12 @@ the stores. The differential harness is what proves which rule applies to a give
 nv-rs requires four **planted faults** per native pull request: break one compare, bound or offset in the native code,
 watch the expected test fail, put it back, and list which test caught which fault.
 
-A differential corpus that passes proves nothing until it has been shown to fail on a defect. This is cheap here — the
-corpora are already built — and it should be done for every port from now on. The first candidate is the ray/triangle
-port: flip `det >= kTolerance` to `>` and confirm the boundary cases catch it.
+A differential corpus that passes proves nothing until it has been shown to fail on a defect. This is cheap here - the
+corpora are already built - and it should be done for every port from now on.
+
+Done for the ray/triangle port on 2026-11-29: changing `result.u < 0.0f` to `result.u <= 0.0f` (rejecting the `u == 0`
+boundary) produced **8 hit mismatches in 3,046 cases**, all on the exact-boundary inputs; reverting restored 0. That is
+the standing bar for a new port: a named corpus, a planted fault, and the fault caught.
 
 ### 4. Mark provenance at the function
 
