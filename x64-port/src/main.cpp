@@ -24,6 +24,7 @@
 #include "plugin_header.hpp"
 #include "save_index.hpp"
 #include "virtual_pages.hpp"
+#include "vfs.hpp"
 
 namespace fs = std::filesystem;
 
@@ -179,6 +180,39 @@ int main(int argc, char** argv)
     }
 
     const std::string_view command = argc > 1 ? argv[1] : "";
+    if (argc == 4 && command == "--vfs-read")
+    {
+        // Resolve one path through the engine's precedence: loose files shadow archives, later archives shadow earlier.
+        VirtualFileSystem vfs;
+        std::string error;
+        if (!vfs.add_loose_root(argv[2], error))
+        {
+            std::cerr << error << '\n';
+            return 1;
+        }
+        std::vector<fs::path> archives;
+        for (const auto& entry : fs::directory_iterator(fs::u8path(argv[2])))
+            if (entry.is_regular_file() && entry.path().extension() == ".bsa")
+                archives.push_back(entry.path());
+        std::sort(archives.begin(), archives.end());
+        for (const auto& archive : archives)
+        {
+            if (!vfs.add_archive(archive.string(), error))
+            {
+                std::cerr << error << '\n';
+                return 1;
+            }
+        }
+        const auto bytes = vfs.read(argv[3], error);
+        if (!bytes)
+        {
+            std::cerr << error << '\n';
+            return 1;
+        }
+        std::cout << "VFS resolved " << argv[3] << ": " << bytes->size() << " bytes from "
+                  << vfs.loose_roots() << " loose root(s) and " << vfs.archives() << " archive(s)\n";
+        return 0;
+    }
     if (argc == 2 && command == "--check-crash-dump")
     {
         SetErrorMode(GetErrorMode() | SEM_NOGPFAULTERRORBOX);
@@ -1187,7 +1221,8 @@ int main(int argc, char** argv)
                   << "       fnv64_x64 --index-loaded-forms <hex-form-id> <plugins-in-order...>\n"
                   << "       fnv64_x64 --inspect-bsa <archive.bsa>\n"
                   << "       fnv64_x64 --list-bsa <archive.bsa>\n"
-                  << "       fnv64_x64 --check-bsa <archive.bsa>\n";
+                  << "       fnv64_x64 --check-bsa <archive.bsa>\n"
+        << "       fnv64_x64 --vfs-read <Data directory> <virtual path>\n";
         std::cerr << "       fnv64_x64 --read-bsa-entry <archive.bsa> <entry-path>\n";
         std::cerr << "       fnv64_x64 --inspect-nif-entry <archive.bsa> <mesh.nif|animation.kf> [decimal-node-block|--nodes]\n";
         std::cerr << "       fnv64_x64 --inspect-nif-entry <archive.bsa> <mesh.nif|animation.kf> --tracks [target-mesh.nif]\n";
