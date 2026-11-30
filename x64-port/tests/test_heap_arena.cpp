@@ -125,6 +125,19 @@ TEST_CASE(heap_arena_stops_at_the_reservation)
     CHECK_EQ(heap.committed_bytes(), 4096u);
 }
 
+TEST_CASE(heap_arena_accepts_payloads_above_the_x86_28_bit_limit)
+{
+    constexpr std::size_t largePayload = (std::size_t{1} << 28) + 8;
+    HeapArena heap(largePayload + 1024 * 1024, 4096);
+    auto* block = heap.allocate(largePayload);
+    CHECK(block != nullptr);
+    CHECK_EQ(heap.size_of(block), largePayload);
+    CHECK(heap.check_chain());
+    CHECK(heap.deallocate(block));
+    CHECK_EQ(heap.committed_bytes(), heap.initial_bytes());
+    CHECK(heap.check_chain());
+}
+
 TEST_CASE(heap_arena_rejects_a_pointer_it_does_not_own)
 {
     HeapArena heap(64 * 1024, 4096);
