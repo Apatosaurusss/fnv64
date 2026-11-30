@@ -55,6 +55,7 @@ target_sources(fnv64_core PRIVATE
     src/tes_image_space.cpp
     src/tes_impact_data.cpp
     src/tes_impact_data_set.cpp
+    src/tes_media_set.cpp
     src/tes_message.cpp
     src/tes_music_type.cpp
     src/tes_note.cpp
@@ -85,6 +86,7 @@ target_sources(fnv64_core PRIVATE
     src/tes_perk.cpp
     src/tes_quest.cpp
     src/tes_race.cpp
+    src/tes_ragdoll.cpp
     src/tes_recipe.cpp
     src/tes_recipe_category.cpp
     src/tes_region.cpp
@@ -144,6 +146,7 @@ if(FNV64_BUILD_TESTS)
         tests/test_tes_image_space.cpp
         tests/test_tes_impact_data.cpp
         tests/test_tes_impact_data_set.cpp
+        tests/test_tes_media_set.cpp
         tests/test_tes_message.cpp
         tests/test_tes_music_type.cpp
         tests/test_tes_note.cpp
@@ -174,6 +177,7 @@ if(FNV64_BUILD_TESTS)
         tests/test_tes_perk.cpp
         tests/test_tes_quest.cpp
         tests/test_tes_race.cpp
+        tests/test_tes_ragdoll.cpp
         tests/test_tes_recipe.cpp
         tests/test_tes_recipe_category.cpp
         tests/test_tes_reputation.cpp

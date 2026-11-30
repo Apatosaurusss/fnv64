@@ -17,6 +17,7 @@
 #include "tes_lev_creature.hpp"
 #include "tes_load_screen_type.hpp"
 #include "tes_lev_spell.hpp"
+#include "tes_media_set.hpp"
 #include "tes_message.hpp"
 #include "tes_music_type.hpp"
 #include "tes_note.hpp"
@@ -41,6 +42,7 @@
 #include "tes_perk.hpp"
 #include "tes_quest.hpp"
 #include "tes_race.hpp"
+#include "tes_ragdoll.hpp"
 #include "tes_recipe.hpp"
 #include "tes_recipe_category.hpp"
 #include "tes_reputation.hpp"
@@ -299,6 +301,7 @@ void register_builtin_forms()
     register_load_screen_type_form();
     register_lvlc_form();
     register_lvsp_form();
+    register_media_set_form();
     register_message_form();
     register_music_type_form();
     register_note_form();
@@ -306,6 +309,7 @@ void register_builtin_forms()
     register_package_form();
     register_perk_form();
     register_quest_form();
+    register_ragdoll_form();
     register_race_form();
     register_recipe_form();
     register_recipe_category_form();
