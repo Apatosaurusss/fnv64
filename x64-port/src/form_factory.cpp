@@ -32,6 +32,19 @@ bool register_form_constructor(std::uint8_t type, std::size_t portSize, FormCons
     return true;
 }
 
+bool register_object_constructor(std::uint8_t type, std::size_t portSize, FormConstructor construct) noexcept
+{
+    // ConstructObject allocates cells, worldspaces, references and landscapes itself, so they have no case in the
+    // 104-case switch; they still need the same dispatch here.
+    if (!construct || type == 0 || type >= 121)
+        return false;
+    if (g_constructors[type])
+        return false;
+    g_constructors[type] = construct;
+    g_portSizes[type] = portSize;
+    return true;
+}
+
 std::size_t port_form_size(std::uint8_t type) noexcept
 {
     return type < 121 ? g_portSizes[type] : 0;

@@ -1,0 +1,132 @@
+#include "form_factory.hpp"
+#include "tes_object_refr.hpp"
+#include "test_support.hpp"
+
+#include <cmath>
+#include <cstdint>
+#include <cstring>
+#include <new>
+#include <string>
+#include <vector>
+
+namespace
+{
+void put_u16(std::vector<std::uint8_t>& out, std::uint16_t value)
+{
+    out.push_back(static_cast<std::uint8_t>(value & 0xff));
+    out.push_back(static_cast<std::uint8_t>(value >> 8));
+}
+
+void put_u32(std::vector<std::uint8_t>& out, std::uint32_t value)
+{
+    for (int i = 0; i < 4; ++i)
+        out.push_back(static_cast<std::uint8_t>((value >> (8 * i)) & 0xff));
+}
+
+void put_f32(std::vector<std::uint8_t>& out, float value)
+{
+    std::uint32_t bits = 0;
+    std::memcpy(&bits, &value, sizeof(bits));
+    put_u32(out, bits);
+}
+
+void put_tag(std::vector<std::uint8_t>& out, const char* tag, const std::vector<std::uint8_t>& data)
+{
+    out.insert(out.end(), tag, tag + 4);
+    put_u16(out, static_cast<std::uint16_t>(data.size()));
+    out.insert(out.end(), data.begin(), data.end());
+}
+
+std::vector<std::uint8_t> text(const char* value)
+{
+    return std::vector<std::uint8_t>(value, value + std::strlen(value) + 1);
+}
+
+std::vector<std::uint8_t> transform(std::initializer_list<float> values)
+{
+    std::vector<std::uint8_t> data;
+    for (const float value : values)
+        put_f32(data, value);
+    return data;
+}
+} // namespace
+
+TEST_CASE(decode_refr_reads_the_reference_transform)
+{
+    std::vector<std::uint8_t> payload;
+    put_tag(payload, "EDID", text("CrateRef"));
+    put_tag(payload, "NAME", std::vector<std::uint8_t>{0x45, 0x23, 0x01, 0x00});
+    put_tag(payload, "DATA", transform({1.0f, 2.0f, 3.0f, 0.1f, 0.2f, 7.0f}));
+    put_tag(payload, "XSCL", transform({2.0f}));
+    put_tag(payload, "XESP", std::vector<std::uint8_t>{0x46, 0x23, 0x01, 0x00, 1, 0, 0, 0});
+
+    const auto fields = decode_refr(payload.data(), payload.size());
+    CHECK(fields.error.empty());
+    CHECK_EQ(fields.editorId, std::string("CrateRef"));
+    CHECK_EQ(fields.base, 0x00012345u);
+    CHECK(fields.hasTransform);
+    CHECK_EQ(fields.position[0], 1.0f);
+    CHECK_EQ(fields.position[2], 3.0f);
+    CHECK_EQ(fields.rotation[0], 0.1f);
+    CHECK(std::fabs(fields.rotation[2] - 7.0f) < 1e-6f);   // wrapped by the object, not the decoder
+    CHECK_EQ(fields.scale, 2.0f);
+    CHECK_EQ(fields.enableParent, 0x00012346u);
+    CHECK_EQ(fields.enableParentFlags, 1u);
+}
+
+TEST_CASE(decode_refr_defaults_without_data_or_scale)
+{
+    std::vector<std::uint8_t> payload;
+    put_tag(payload, "NAME", std::vector<std::uint8_t>{0x45, 0x23, 0x01, 0x00});
+
+    const auto fields = decode_refr(payload.data(), payload.size());
+    CHECK(fields.error.empty());
+    CHECK_EQ(fields.hasTransform, false);
+    CHECK_EQ(fields.position[1], 0.0f);
+    CHECK_EQ(fields.scale, 1.0f);   // the reference default
+}
+
+TEST_CASE(decode_refr_rejects_short_fixed_chunks)
+{
+    std::vector<std::uint8_t> shortData;
+    put_tag(shortData, "DATA", std::vector<std::uint8_t>(12, 0));
+    CHECK(!decode_refr(shortData.data(), shortData.size()).error.empty());
+
+    std::vector<std::uint8_t> shortScale;
+    put_tag(shortScale, "XSCL", std::vector<std::uint8_t>(2, 0));
+    CHECK(!decode_refr(shortScale.data(), shortScale.size()).error.empty());
+
+    std::vector<std::uint8_t> shortName;
+    put_tag(shortName, "NAME", std::vector<std::uint8_t>(2, 0));
+    CHECK(!decode_refr(shortName.data(), shortName.size()).error.empty());
+}
+
+TEST_CASE(refr_requires_a_base_and_normalises_the_transform)
+{
+    register_builtin_forms();
+
+    std::vector<std::uint8_t> payload;
+    put_tag(payload, "NAME", std::vector<std::uint8_t>{0x45, 0x23, 0x01, 0x00});
+    put_tag(payload, "DATA", transform({0.0f, 0.0f, 64.0f, 0.0f, 0.0f, 7.0f}));
+
+    alignas(FormBase) unsigned char memory[512] = {};
+    const char* error = nullptr;
+    FormBase* form = construct_form(58, memory, payload.data(), payload.size(), &error);
+    CHECK(form != nullptr);
+    CHECK(error == nullptr);
+    CHECK_EQ(form->form_type(), 58u);
+
+    auto* refr = static_cast<TESObjectREFR*>(form);
+    CHECK(refr->has_base());
+    CHECK_EQ(refr->base(), 0x00012345u);
+    CHECK_EQ(refr->position()[2], 64.0f);
+    // InitItem wraps Z into one turn.
+    CHECK(std::fabs(refr->rotation()[2] - std::fmod(7.0f, 6.2831853f)) < 1e-5f);
+    form->~FormBase();
+
+    // No NAME means the engine's Load returns false, so the record is dropped.
+    std::vector<std::uint8_t> noBase;
+    put_tag(noBase, "DATA", transform({0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f}));
+    alignas(FormBase) unsigned char other[512] = {};
+    CHECK(construct_form(58, other, noBase.data(), noBase.size(), &error) == nullptr);
+}

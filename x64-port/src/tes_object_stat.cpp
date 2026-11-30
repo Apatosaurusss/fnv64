@@ -3,7 +3,12 @@
 #include "tes_object_ammo.hpp"
 #include "tes_object_ammo_effect.hpp"
 #include "tes_object_book.hpp"
+#include "tes_object_cell.hpp"
 #include "tes_object_cont.hpp"
+#include "tes_object_clot.hpp"
+#include "tes_object_flor.hpp"
+#include "tes_object_refr.hpp"
+#include "tes_object_tree.hpp"
 #include "tes_object_door.hpp"
 #include "tes_global.hpp"
 #include "tes_eyes.hpp"
@@ -160,12 +165,17 @@ void register_builtin_forms()
     register_ammo_form();
     register_ammo_effect_form();
     register_book_form();
+    register_cell_form();
+    register_clot_form();
     register_cont_form();
     register_door_form();
     register_key_form();
     register_ligh_form();
     register_misc_form();
     register_eyes_form();
+    register_flor_form();
+    register_refr_form();
+    register_tree_form();
     register_furniture_form();
     register_menu_icon_form();
     register_voice_type_form();

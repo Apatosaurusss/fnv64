@@ -147,6 +147,9 @@ using FormConstructor = FormBase* (*)(void* memory, const void* record, std::siz
 // form records sizeof(port class), which the generic loader needs because the port class is not the reference size.
 bool register_form_constructor(std::uint8_t type, FormConstructor construct) noexcept;
 bool register_form_constructor(std::uint8_t type, std::size_t portSize, FormConstructor construct) noexcept;
+// ConstructObject allocates cells, worldspaces, references and landscapes itself, so they have no case in the 104-case
+// switch. They register here and dispatch through the same table.
+bool register_object_constructor(std::uint8_t type, std::size_t portSize, FormConstructor construct) noexcept;
 std::size_t port_form_size(std::uint8_t type) noexcept;
 FormConstructor form_constructor(std::uint8_t type) noexcept;
 
