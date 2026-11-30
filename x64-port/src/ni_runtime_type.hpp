@@ -23,4 +23,9 @@ inline constexpr NiRuntimeType niAvObjectType{"NiAVObject", &niObjectNetType};
 inline constexpr NiRuntimeType niNodeType{"NiNode", &niAvObjectType};
 inline constexpr NiRuntimeType bsFadeNodeType{"BSFadeNode", &niNodeType};
 inline constexpr NiRuntimeType niSwitchNodeType{"NiSwitchNode", &niNodeType};
+inline constexpr NiRuntimeType niBillboardNodeType{"NiBillboardNode", &niNodeType};
+inline constexpr NiRuntimeType niSortAdjustNodeType{"NiSortAdjustNode", &niNodeType};
+inline constexpr NiRuntimeType niGeometryType{"NiGeometry", &niAvObjectType};
+inline constexpr NiRuntimeType niTriBasedGeomType{"NiTriBasedGeom", &niGeometryType};
+inline constexpr NiRuntimeType niTriShapeType{"NiTriShape", &niTriBasedGeomType};
 }

@@ -834,11 +834,14 @@ int main(int argc, char** argv)
         return 0;
     }
 
+    const bool listTracks = (argc == 5 || argc == 6) && command == "--inspect-nif-entry" &&
+        std::string_view(argv[4]) == "--tracks";
     if ((argc == 4 && command == "--read-bsa-entry") ||
-        ((argc == 4 || argc == 5) && command == "--inspect-nif-entry"))
+        ((argc == 4 || argc == 5 || listTracks) && command == "--inspect-nif-entry"))
     {
         std::optional<std::uint32_t> nodeBlock;
-        if (argc == 5)
+        const bool listNodes = argc == 5 && std::string_view(argv[4]) == "--nodes";
+        if (argc == 5 && !listNodes && !listTracks)
         {
             const std::string_view arg(argv[4]);
             std::uint32_t number{};
@@ -857,11 +860,13 @@ int main(int argc, char** argv)
             std::cerr << archive.error << '\n';
             return 1;
         }
-        std::string wanted = argv[3];
-        path_standardize(wanted.data());
-        path_remove_dot_slash(wanted.data());
-        wanted.resize(std::char_traits<char>::length(wanted.c_str()));
-        const auto* found = find_bsa_entry(archive, wanted);
+        const auto find_entry = [&](std::string wanted) {
+            path_standardize(wanted.data());
+            path_remove_dot_slash(wanted.data());
+            wanted.resize(std::char_traits<char>::length(wanted.c_str()));
+            return find_bsa_entry(archive, wanted);
+        };
+        const auto* found = find_entry(argv[3]);
         if (!found)
         {
             std::cerr << "BSA entry not found\n";
@@ -886,7 +891,7 @@ int main(int argc, char** argv)
             }
             std::cout << "Bethesda version " << index.bethesdaVersion << ", " << index.blocks.size()
                       << " blocks, " << index.types.size() << " types, " << index.roots.size() << " root slots\n";
-            if (nodeBlock || (index.bethesdaVersion >= 28 && index.bethesdaVersion <= 34))
+            if (nodeBlock || listNodes || listTracks || (index.bethesdaVersion >= 28 && index.bethesdaVersion <= 34))
             {
                 const auto scene = read_nif_node_links(content.bytes, index);
                 if (!scene.error.empty())
@@ -898,18 +903,24 @@ int main(int argc, char** argv)
                 for (const auto& node : scene.nodes)
                     childSlots += node->children.size();
                 std::cout << "Validated " << childSlots << " child slots in "
-                          << scene.nodes.size() << " supported node blocks\n";
+                          << scene.nodes.size() << " supported node blocks and "
+                          << scene.shapes.size() << " geometry blocks\n";
+                if (listNodes)
+                {
+                    for (const auto& node : scene.nodes)
+                        std::cout << "Block " << node->node << ": " << node->runtime_type().name
+                                  << ", " << node->children.size() << " child slots\n";
+                    for (const auto& shape : scene.shapes)
+                        std::cout << "Block " << shape->node << ": " << shape->runtime_type().name << '\n';
+                }
                 if (nodeBlock)
                 {
-                    const auto foundNode = std::find_if(scene.nodes.begin(), scene.nodes.end(), [&](const auto& entry) {
-                        return entry->node == *nodeBlock;
-                    });
-                    if (foundNode == scene.nodes.end())
+                    const auto* node = scene.find(*nodeBlock);
+                    if (!node)
                     {
-                        std::cerr << "Block is missing or is not a supported node\n";
+                        std::cerr << "Block is missing or is not a supported scene object\n";
                         return 1;
                     }
-                    const NiPointer<NifSceneNode> node = *foundNode;
                     std::cout << "Runtime type:";
                     for (auto* type = &node->runtime_type(); type; type = type->base)
                         std::cout << ' ' << type->name;
@@ -919,6 +930,104 @@ int main(int argc, char** argv)
                         const auto& switchNode = static_cast<const NifSwitchNode&>(*node);
                         std::cout << "Active child slot: " << switchNode.activeChild
                                   << ", switch flags: 0x" << std::hex << switchNode.switchFlags << std::dec << '\n';
+                    }
+                    if (&node->runtime_type() == &fnv64::niBillboardNodeType)
+                    {
+                        const auto& billboard = static_cast<const NifBillboardNode&>(*node);
+                        std::cout << "Billboard flags: 0x" << std::hex << billboard.billboardFlags << std::dec << '\n';
+                    }
+                    if (&node->runtime_type() == &fnv64::niSortAdjustNodeType)
+                        std::cout << "Sorting mode: " << static_cast<const NifSortAdjustNode&>(*node).sortingMode << '\n';
+                    if (&node->runtime_type() == &fnv64::niTriShapeType)
+                    {
+                        const auto& shape = static_cast<const NifTriShape&>(*node);
+                        const auto printLink = [](const char* label, std::uint32_t block) {
+                            std::cout << label;
+                            if (block == 0xffffffffu)
+                                std::cout << "none\n";
+                            else
+                                std::cout << block << '\n';
+                        };
+                        printLink("Geometry data block: ", shape.dataBlock);
+                        printLink("Skin block: ", shape.skinBlock);
+                        std::uint32_t vertexCount = 0x10000u;
+                        NifTriShapeData geometry;
+                        if (shape.dataBlock != 0xffffffffu)
+                        {
+                            geometry = read_nif_tri_shape_data(content.bytes, index, shape.dataBlock);
+                            if (!geometry.error.empty())
+                            {
+                                std::cerr << geometry.error << '\n';
+                                return 1;
+                            }
+                            vertexCount = geometry.vertexCount;
+                            std::cout << "Geometry: " << geometry.vertices.size() << " vertices, "
+                                      << geometry.triangles.size() << " triangles, "
+                                      << geometry.normals.size() << " normals, " << geometry.uv.size() << " UVs\n";
+                            std::cout << "Bounding sphere: " << geometry.boundCenter.x << ' '
+                                      << geometry.boundCenter.y << ' ' << geometry.boundCenter.z
+                                      << ", radius " << geometry.boundRadius << '\n';
+                        }
+                        if (shape.skinBlock != 0xffffffffu)
+                        {
+                            const auto skin = read_nif_skin(content.bytes, index, shape.skinBlock, vertexCount);
+                            if (!skin.error.empty())
+                            {
+                                std::cerr << skin.error << '\n';
+                                return 1;
+                            }
+                            printLink("Skeleton root block: ", skin.skeletonRoot);
+                            printLink("Skin partition block: ", skin.partitionBlock);
+                            std::size_t weightCount = 0;
+                            for (const auto& bone : skin.bones)
+                                weightCount += bone.weights.size();
+                            std::cout << "Skin: " << skin.bones.size() << " bones, " << weightCount
+                                      << " vertex weights, " << skin.bodyParts.size() << " body parts\n";
+                            std::size_t mappedVertices = 0;
+                            for (const auto& part : skin.partitions)
+                                mappedVertices += part.vertexMap.size();
+                            std::cout << "Skin partitions: " << skin.partitions.size() << ", "
+                                      << mappedVertices << " vertex map entries\n";
+                            if (!geometry.vertices.empty())
+                            {
+                                const auto deformed = deform_nif_skin(scene, geometry, skin);
+                                if (!deformed.error.empty())
+                                    std::cout << "CPU skinning unavailable: " << deformed.error << '\n';
+                                else
+                                {
+                                    float maxDisplacement = 0.0f;
+                                    for (std::size_t i = 0; i < deformed.vertices.size(); ++i)
+                                        maxDisplacement = std::max(maxDisplacement,
+                                            length(deformed.vertices[i] - geometry.vertices[i]));
+                                    std::cout << "CPU skinning: " << deformed.weightedVertexCount << " of "
+                                              << deformed.vertices.size() << " vertices weighted, max displacement "
+                                              << maxDisplacement << '\n';
+                                }
+                                if (!skin.partitions.empty())
+                                {
+                                    const auto partitioned = deform_nif_skin_partitions(scene, geometry, skin);
+                                    if (!partitioned.error.empty())
+                                        std::cout << "Partition skinning unavailable: " << partitioned.error << '\n';
+                                    else
+                                    {
+                                        std::cout << "Partition skinning: " << partitioned.weightedVertexCount
+                                                  << " of " << partitioned.vertices.size() << " vertices weighted";
+                                        if (deformed.error.empty())
+                                        {
+                                            float maxDifference = 0.0f;
+                                            for (std::size_t i = 0; i < partitioned.vertices.size(); ++i)
+                                            {
+                                                const auto source = partitioned.sourceVertices[i];
+                                                maxDifference = std::max(maxDifference,
+                                                    length(partitioned.vertices[i] - deformed.vertices[source]));
+                                            }
+                                            std::cout << ", max difference from per-bone weights " << maxDifference;
+                                        }
+                                        std::cout << '\n';
+                                    }
+                                }
+                            }
+                        }
                     }
                     const auto& local = node->local;
                     std::cout << "Node " << node->node << " flags 0x" << std::hex << node->flags << std::dec
@@ -961,6 +1070,59 @@ int main(int argc, char** argv)
                     std::cout << "Validated " << tracks << " tracks in "
                               << animation.sequences.size() << " controller sequences\n";
                 }
+                if (listTracks)
+                {
+                    NifIndex meshIndex;
+                    NifSceneLinks meshScene;
+                    if (argc == 6)
+                    {
+                        const auto* target = find_entry(argv[5]);
+                        if (!target)
+                        {
+                            std::cerr << "Target mesh entry not found\n";
+                            return 1;
+                        }
+                        const auto mesh = read_bsa_entry(argv[2], archive.info, *target);
+                        if (!mesh.valid)
+                        {
+                            std::cerr << mesh.error << '\n';
+                            return 1;
+                        }
+                        meshIndex = index_nif(mesh.bytes);
+                        meshScene = read_nif_node_links(mesh.bytes, meshIndex);
+                        if (!meshScene.error.empty())
+                        {
+                            std::cerr << meshScene.error << '\n';
+                            return 1;
+                        }
+                    }
+                    for (const auto& sequence : animation.sequences)
+                    {
+                        const auto targets = argc == 6 ? resolve_nif_track_targets(sequence, index, meshScene, meshIndex)
+                                                       : resolve_nif_track_targets(sequence, index, scene, index);
+                        std::cout << "Sequence " << index.string_at(sequence.name) << " [" << sequence.start
+                                  << ", " << sequence.stop << "], frequency " << sequence.frequency << '\n';
+                        std::size_t matched = 0;
+                        for (std::size_t i = 0; i < targets.size(); ++i)
+                        {
+                            const auto& track = sequence.tracks[i];
+                            const auto& target = targets[i];
+                            std::cout << "  " << index.string_at(track.nodeName)
+                                      << " [" << index.string_at(track.controllerType) << ']';
+                            if (track.interpolator < index.blocks.size())
+                                std::cout << ' ' << index.types[index.blocks[track.interpolator].typeIndex];
+                            if (target.status == NifTargetStatus::matched)
+                            {
+                                std::cout << " -> block " << target.block;
+                                ++matched;
+                            }
+                            else
+                                std::cout << (target.status == NifTargetStatus::ambiguous ? " (ambiguous)" : " (unresolved)");
+                            std::cout << '\n';
+                        }
+                        std::cout << "Matched " << matched << " of " << targets.size() << " track targets\n";
+                    }
+                }
             }
         }
         return 0;
@@ -994,7 +1156,8 @@ int main(int argc, char** argv)
                   << "       fnv64_x64 --list-bsa <archive.bsa>\n"
                   << "       fnv64_x64 --check-bsa <archive.bsa>\n";
         std::cerr << "       fnv64_x64 --read-bsa-entry <archive.bsa> <entry-path>\n";
-        std::cerr << "       fnv64_x64 --inspect-nif-entry <archive.bsa> <mesh.nif|animation.kf> [decimal-node-block]\n";
+        std::cerr << "       fnv64_x64 --inspect-nif-entry <archive.bsa> <mesh.nif|animation.kf> [decimal-node-block|--nodes]\n";
+        std::cerr << "       fnv64_x64 --inspect-nif-entry <archive.bsa> <mesh.nif|animation.kf> --tracks [target-mesh.nif]\n";
         return 2;
     }
 
