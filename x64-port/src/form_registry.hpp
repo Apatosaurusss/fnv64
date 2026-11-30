@@ -10,21 +10,42 @@
 
 // The engine's form lifecycle over the port's index and arena.
 //
-// Identity and lifetime mirror the engine: the index is only a lookup, a form is created with a FormID, and deletion
-// is explicit and caller-driven. Storage belongs to the arena, which is the part the engine could not give us.
+// Identity and lifetime mirror the engine: the index is only a lookup, a form is created with a FormID, an override
+// mutates the object that already owns that FormID, and deletion is explicit and caller-driven. Storage belongs to the
+// arena, which is the part the engine could not give us.
+
+// An override is not a re-creation: TESDataHandler::ConstructObject clears the live object (ClearData,
+// ClearFormData, InitializeComponent) and then TESFile::LoadForm applies the later record to it. The two steps are
+// type-specific, so the caller supplies them.
+struct FormOverride
+{
+    void (*clear)(FormBase* form) noexcept;
+    void (*reload)(FormBase* form, void* user) noexcept;
+};
+
 class FormRegistry
 {
 public:
     explicit FormRegistry(PooledAllocator& allocator = process_allocator()) noexcept : arena_(allocator) {}
 
-    // Constructs a form and registers it. A live id is an override: the handle stays, the type and pointer change, and
-    // the displaced object is destroyed. On failure nothing changes.
+    // Constructs a form and registers it. A live id is refused: the engine would have found it first and overridden it
+    // instead, and doing that here would destroy an object other callers still point at.
     FormHandle create(FormId id, std::uint8_t formType, std::uint32_t flags, std::size_t bytes,
                       FormArena::Factory factory, void* user);
 
-    // The engine's sequence: SetFormID(0) -> remove from the index -> virtual destructor -> free.
+    // Applies a later record to the live object, which keeps its handle and address. A different form type is refused
+    // before anything is touched, as ConstructObject refuses it.
+    bool override_form(FormHandle handle, std::uint8_t formType, std::uint32_t flags, const FormOverride& ops,
+                       void* user);
+
+    // The engine's deletion, in two parts. queue_delete is SetFormID(0), removal from the index and editor-ID map, and
+    // the form goes on the deferred list; flush_deletions runs the deleting destructor and frees. destroy does both.
+    bool queue_delete(FormHandle handle);
+    std::size_t flush_deletions();
     bool destroy(FormHandle handle);
     bool destroy_by_id(FormId id);
+
+    std::size_t queued_deletions() const noexcept { return deferred_.size(); }
 
     FormBase* get(FormHandle handle) const;
     FormBase* find(FormId id) const;
@@ -49,4 +70,6 @@ public:
 private:
     FormStore store_;
     FormArena arena_;
+    // TESSaveLoadGame::m_DeferredDeleteList: unregistered forms waiting for the destructor.
+    std::vector<FormBase*> deferred_;
 };
