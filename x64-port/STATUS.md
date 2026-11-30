@@ -8,7 +8,7 @@ This tracker covers verified work in the local x64 tree. Each percentage describ
 | --- | ---: | --- |
 | 1. Separate x64 target | 100% | Built an x64 PE32+ executable and kept the x86 reference build inputs intact. |
 | 2. Prove build and startup | 100% | Reproducible launch reads installed GOG data and writes logs. An induced exception produced a valid AMD64 minidump. Its exception stream contained the expected code `0xe0424e56`. |
-| 3. Make the data model x64 safe | 20% | Verified 64-bit file offsets and page operations, retail format readers, 67,282 byte-identical save change-form headers, and change-form lookup by saved FormID. Added rooted NiNode and BSFadeNode world-transform composition from the reference math; a retail root-node smoke check passes. Composition through other NIF object classes is unsupported. Most engine layouts, assembly, calling conventions, ownership, and save restoration remain open. |
+| 3. Make the data model x64 safe | 20% | Verified 64-bit file offsets and page operations, retail format readers, 67,282 byte-identical save change-form headers, and change-form lookup by saved FormID. Verified rooted NIF transforms and NiTriShapeData decoding with retail meshes. Most engine layouts, assembly, calling conventions, ownership, and save restoration remain open. |
 | 4. Port libraries and platform interfaces | 5% | Static x64 zlib and Windows diagnostics are exercised. Graphics, audio and video, physics, and native plugin integration remain open. |
 | 5. Port a playable vertical slice | 0% | World startup, simulation, rendering, and interaction remain open. |
 | 6. Raise the memory ceiling | 5% | Page commit and decommit at a 4 GiB offset passed. Engine allocator migration and memory pressure checks remain open. |
@@ -68,3 +68,15 @@ The x64 recursive lock uses atomic owner acquisition and release. It protects th
 Decoded plain NIF nodes now use the original NiPointer template with a native atomic NiRefObject counter. A test retained a node after clearing the scene's owners. Retail GOG mesh inspection verified the same node transform after the ownership change.
 
 The native NIF reader loads BSFadeNode through its reference NiNode binary layout. The retail deathclaw sign mesh reports BSFadeNode as its root. A mixed BSFadeNode/NiNode hierarchy passed the transform and cycle checks.
+
+Retail Billboard check: the GOG Helios laser loop contains 93 supported nodes. Billboard block 1256 loaded with flags 0x9 and its parent chain changed the static world Z from 115.747 to 258.017. Camera-facing updates remain open.
+
+The x64 scene reader keeps NiTriShape model and skin references as 32-bit NIF block IDs. It decodes linked NiTriShapeData into native arrays for positions, normals, tangents, colors, UVs, triangle indices, and shared-normal groups. All ten shapes in the GOG Caravan Pack leather armor decoded. Shape 1 has 1,976 vertices and 3,224 triangles.
+
+The reader pairs NiSkinInstance and BSDismemberSkinInstance bone links with NiSkinData bind transforms, bounds, and vertex weights. It also reads dismember body parts. All ten Caravan Pack armor skins decoded. Shape 1 has 17 bones and 4,189 weights.
+
+The x64 NiSkinPartition reader decodes bone palettes, vertex maps, weights, triangle lists and strips, and local bone indices. All 18 partitions across the ten retail armor skins decoded. A synthetic strip checks index domains and truncation.
+
+The x64 CPU skinning path uses NiSkinData or NiSkinPartition weights to blend positions and normals in skin space. The partition path requires vertex maps and preserves separate output vertices where partitions share a source vertex. Both paths weighted all 4,138 vertices across the ten GOG Caravan Pack armor shapes. The maximum difference between paths was 0.000024 game units at bind pose. Synthetic moved poses cover transform order, implicit and explicit palettes, and shared vertices with different weights. Animation-driven poses remain open.
+
+The KF reader retains sequence timing and track names and matches them by exact name to supported NIF scene objects. The retail radroach FastForward clip matched all 37 targets. The robobrain FastForward clip matched 32 of 55 against its skeleton. Its 23 tread track targets remain unresolved with that file. The matched tracks are ready for interpolator sampling.
