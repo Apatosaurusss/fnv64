@@ -1,7 +1,9 @@
 #include "tes_object_stat.hpp"
 #include "tes_actor_value.hpp"
 #include "tes_climate.hpp"
+#include "tes_combat_style.hpp"
 #include "tes_constructible.hpp"
+#include "tes_effect_shader.hpp"
 #include "tes_effect_setting.hpp"
 #include "tes_enchantment.hpp"
 #include "tes_hair.hpp"
@@ -32,6 +34,7 @@
 #include "tes_script_form.hpp"
 #include "tes_sound.hpp"
 #include "tes_spell_item.hpp"
+#include "tes_texture_set.hpp"
 #include "tes_water_form.hpp"
 #include "tes_weather.hpp"
 #include "tes_world_space.hpp"
@@ -244,8 +247,10 @@ void register_builtin_forms()
     register_armo_form();
     register_bptd_form();
     register_climate_form();
+    register_combat_style_form();
     register_constructible_form();
     register_creature_form();
+    register_effect_shader_form();
     register_effect_form();
     register_enchantment_form();
     register_expl_form();
@@ -270,6 +275,7 @@ void register_builtin_forms()
     register_script_form();
     register_sound_form();
     register_spell_form();
+    register_texture_set_form();
     register_water_form();
     register_weap_form();
     register_weather_form();

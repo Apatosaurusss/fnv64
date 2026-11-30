@@ -40,7 +40,9 @@ target_sources(fnv64_core PRIVATE
     src/save_change_writer.cpp
     src/tes_actor_value.cpp
     src/tes_climate.cpp
+    src/tes_combat_style.cpp
     src/tes_constructible.cpp
+    src/tes_effect_shader.cpp
     src/tes_effect_setting.cpp
     src/tes_enchantment.cpp
     src/tes_hair.cpp
@@ -71,6 +73,7 @@ target_sources(fnv64_core PRIVATE
     src/tes_script_form.cpp
     src/tes_sound.cpp
     src/tes_spell_item.cpp
+    src/tes_texture_set.cpp
     src/tes_water_form.cpp
     src/tes_weather.cpp
     src/tes_world_space.cpp)
@@ -104,7 +107,9 @@ if(FNV64_BUILD_TESTS)
         tests/test_save_change_writer.cpp
         tests/test_tes_actor_value.cpp
         tests/test_tes_climate.cpp
+        tests/test_tes_combat_style.cpp
         tests/test_tes_constructible.cpp
+        tests/test_effect_shader.cpp
         tests/test_tes_effect_setting.cpp
         tests/test_tes_enchantment.cpp
         tests/test_tes_hair.cpp
@@ -134,6 +139,7 @@ if(FNV64_BUILD_TESTS)
         tests/test_tes_script_form.cpp
         tests/test_tes_sound.cpp
         tests/test_tes_spell_item.cpp
+        tests/test_tes_texture_set.cpp
         tests/test_tes_water_form.cpp
         tests/test_tes_weather.cpp
         tests/test_tes_world_space.cpp)
