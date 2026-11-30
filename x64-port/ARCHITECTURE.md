@@ -1,0 +1,50 @@
+# Architecture decisions
+
+Date: 2026-12-01. These supersede the open questions in `ROADMAP.md` and `ABI_AUDIT.md`.
+
+## Process model
+
+One 64-bit process. Every hot path — game loop, streaming, AI, script VM, renderer
+submission — is native x64. No in-process x86 emulation and no 32-bit build path;
+emulation holds 60 Hz only in theory, and a second 32-bit configuration abandons
+the port.
+
+## Physics: Havok 7.1 stays, in a sidecar
+
+Do not replace Havok. The shipped `Havok.dll` is 32-bit and cannot be mapped into
+the x64 process, so physics runs in a dedicated 32-bit host that loads the retail
+binary unchanged. The boundary carries only what a step needs: shape and body
+descriptors on the way in, transforms and contact events on the way out, through a
+double-buffered shared-memory ring, stepped on its own thread. Budget: 0.1–0.3 ms
+per frame, no serialization of bulk data.
+
+Acceptance is a stepped world whose body transforms match the 32-bit reference run
+for N frames. "Feels right" is not a gate.
+
+Reusing the shipped binary as-is is also the legally safest option: no derivation
+of Havok code is required.
+
+## Modding
+
+- **Data mods** (ESP/ESM/BSA/NIF) already work: the port parses the formats itself.
+  Nothing in this design changes them.
+- **Native plugins** need a new, versioned x64 ABI: opaque form handles, event
+  subscriptions (load, activate, hit, frame), and an explicit hook table. Never
+  expose `FormBase` or any engine layout — that is how the original ecosystem broke
+  on every patch.
+- **Old 32-bit NVSE DLLs cannot load in this process.** Modding support means a new
+  plugin ecosystem, not binary compatibility with the old one. Say so plainly in
+  any compatibility claim.
+
+## Rendering
+
+D3D11, with the existing SM2 shaders translated once. D3D9 is obsolete and
+32-bit-bound in practice; D3D12/Vulkan would cost months for content authored for
+SM2. D3D11 gives multithreaded submission and the headroom needed without
+re-authoring assets.
+
+## What these decisions rule out
+
+In-process x86 emulation, a 32-bit build configuration, replacing Havok, and binary
+compatibility with 32-bit plugins. Each of those is a deliberate trade, not an
+oversight.
