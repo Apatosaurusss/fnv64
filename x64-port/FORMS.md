@@ -300,7 +300,12 @@ safe-to-reuse x86 class layouts: the loader calls endian helpers and applies rec
 Keep their serialized widths and version transformations explicit when implementing a native model. The 0x388 class
 size and member offsets are reference evidence only; none should be asserted in the x64 representation.
 
-This is a source/data ownership map only. WEAP construction, runtime behavior, and its save payload are not yet ported.
+The x64 tree now has a standalone fixed-width DNAM decoder in `tes_object_weap_data.*`. It keeps the 0xcc-byte wire
+block as bytes, exposes the projectile slot as a 32-bit `FormId`, preserves the 0.1/0.5 default fire delays for short
+chunks, and reproduces the <12 and <14 attack-animation migrations. For current records it also applies the source's
+grip, limb multiplier, skill, resistance, and signed weapon-type validation. The decoder tests these branches with
+synthetic payloads; GOG WEAP records are not yet constructed through the form factory. This is only the DNAM data
+slice: full WEAP subrecords, construction, runtime behavior, and save payload remain open.
 
 ## VTYP: one-byte voice type data
 
