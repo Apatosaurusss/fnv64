@@ -42,6 +42,8 @@ Use `fnv64_x64.exe --read-plugin-record <plugin> <hex-form-id>` to report the de
 
 Use `fnv64_x64.exe --check-ported-forms <plugin>` to construct each record whose form type has a registered x64 data model. Unsupported types are skipped; supported records that fail decoding are reported by type and FormID.
 
+Run `./x64-port/check-gog-forms.ps1` to repeat the decoder sweep on all ten installed GOG ESMs, then load STAT records in master order to check real DLC FormID remapping and in-place overrides. Pass `-DataDir` or `-ExePath` to use another installed game or build output.
+
 Use `fnv64_x64.exe --resolve-plugin-form <hex-form-id> <plugins-in-order...>` to translate a record ID from the last plugin into the supplied order. Put the base game first and each master before its dependents. The command checks dependency names and resolves the ID without loading record payloads.
 
 Use `fnv64_x64.exe --find-loaded-form <hex-form-id> <plugins-in-order...>` to list matching records for an ID in that order. The final match is marked as the winner. The command reports record locations and leaves payloads on disk.

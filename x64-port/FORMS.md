@@ -232,8 +232,10 @@ Retail coverage exposed a wire-size rule that a strict structure-size check woul
 chunk copies `N-1` bytes then writes zero to byte `N-1`. The x64 decoder now mirrors this bounded behavior and decodes
 the resulting fixed-width fields, without reading neighboring subrecords. `--check-ported-forms` constructs all 12,766
 supported records in retail FalloutNV.esm and all 18,021 supported records across the ten installed GOG ESM files with
-zero rejections. This covers decoding/factory construction, not semantic parity for the dropped components or
-load-order overrides.
+zero rejections. `check-gog-forms.ps1` repeats those sweeps and then constructs STAT records from all ten files in the
+installed master order: 9,688 records, 9,667 created forms, 21 in-place overrides, zero failures or type mismatches,
+and zero allocator bytes after destruction. This covers decoding/factory construction and STAT load-order behavior,
+not semantic parity for dropped components or load-order overrides of other types.
 
 ## EYES: flag byte and inherited name/texture components
 
