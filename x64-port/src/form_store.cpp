@@ -92,6 +92,56 @@ bool FormStore::remove(FormHandle handle)
     return true;
 }
 
+bool FormStore::rename(FormHandle handle, FormId newId)
+{
+    if (handle == kInvalidHandle)
+        return false;
+    const auto index = handle_index(handle);
+    if (index >= slots_.size())
+        return false;
+    auto& slot = slots_[index];
+    if (!slot.live || slot.generation != handle_generation(handle))
+        return false;
+
+    if (newId == 0)
+        return remove(handle);
+    if (newId == slot.id)
+        return true;
+
+    // Another entry at the new id is displaced: SetAt overwrites the key, so that form stays alive but can no longer
+    // be found by id.
+    if (const auto other = by_id_.find(newId); other != by_id_.end() && other->second != index)
+    {
+        auto& displaced = slots_[other->second];
+        displaced.live = false;
+        displaced.form = nullptr;
+        displaced.formType = 0;
+        displaced.id = 0;
+        const bool retire = displaced.generation == std::numeric_limits<std::uint8_t>::max();
+        if (retire)
+            displaced.generation = 0;
+        else
+            ++displaced.generation;
+        if (!retire)
+            free_slots_.push_back(other->second);
+        by_id_.erase(other);
+    }
+
+    const FormId previous = slot.id;
+    by_id_.erase(previous);
+    try
+    {
+        by_id_.emplace(newId, index);
+    }
+    catch (...)
+    {
+        by_id_.emplace(previous, index);
+        throw;
+    }
+    slot.id = newId;
+    return true;
+}
+
 void* FormStore::get(FormHandle handle) const
 {
     if (handle == kInvalidHandle)

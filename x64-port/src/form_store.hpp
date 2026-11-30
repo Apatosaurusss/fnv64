@@ -51,6 +51,10 @@ public:
     // type in the object itself and every loader dispatches on it.
     FormHandle add(FormId id, std::uint8_t formType, void* form);
     bool remove(FormHandle handle);
+    // Re-keys a live entry, as TESForm::SetFormID does: the old key is removed and the new one inserted. An id already
+    // held by another entry displaces it - the engine's SetAt overwrites the key, leaving that form alive but
+    // unreachable by id. Renaming to 0 unregisters, which is what the deletion path uses.
+    bool rename(FormHandle handle, FormId newId);
     void* get(FormHandle handle) const;
     std::optional<std::uint8_t> type(FormHandle handle) const;
     std::optional<FormHandle> find(FormId id) const;

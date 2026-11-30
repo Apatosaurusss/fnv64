@@ -157,3 +157,50 @@ TEST_CASE(form_store_carries_the_record_type)
     CHECK(store.remove(handle));
     CHECK_EQ(store.type(handle).has_value(), false);
 }
+TEST_CASE(form_store_rename_rekeys_and_keeps_the_entry)
+{
+    FormStore store;
+    const auto handle = store.add(0x00000010, 6, &anchor_a);
+
+    CHECK(store.rename(handle, 0x00000020));
+    CHECK_EQ(store.find(0x00000010).has_value(), false);
+    CHECK(store.find(0x00000020).has_value());
+    CHECK_EQ(store.find(0x00000020).value(), handle);
+    CHECK_EQ(store.get(handle), static_cast<void*>(&anchor_a));
+    CHECK_EQ(store.type(handle).value(), 6);
+    CHECK_EQ(store.size(), 1u);
+}
+
+TEST_CASE(form_store_rename_to_zero_unregisters)
+{
+    // The deletion path calls SetFormID(0) to take a form out of the registry before destroying it.
+    FormStore store;
+    const auto handle = store.add(0x00000010, 6, &anchor_a);
+    CHECK(store.rename(handle, 0));
+    CHECK_EQ(store.find(0x00000010).has_value(), false);
+    CHECK_EQ(store.get(handle), nullptr);
+    CHECK_EQ(store.size(), 0u);
+}
+
+TEST_CASE(form_store_rename_onto_an_occupied_id_displaces_the_other)
+{
+    FormStore store;
+    const auto first = store.add(0x00000010, 6, &anchor_a);
+    const auto second = store.add(0x00000020, 3, &anchor_b);
+
+    CHECK(store.rename(first, 0x00000020));
+    // The renamed entry owns the id; the displaced one is no longer reachable and its handle is dead.
+    CHECK_EQ(store.find(0x00000020).value(), first);
+    CHECK_EQ(store.get(first), static_cast<void*>(&anchor_a));
+    CHECK_EQ(store.get(second), nullptr);
+    CHECK_EQ(store.size(), 1u);
+}
+
+TEST_CASE(form_store_rename_rejects_a_stale_handle)
+{
+    FormStore store;
+    const auto handle = store.add(0x00000010, 6, &anchor_a);
+    CHECK(store.remove(handle));
+    CHECK_EQ(store.rename(handle, 0x00000020), false);
+    CHECK_EQ(store.rename(kInvalidHandle, 0x00000020), false);
+}
