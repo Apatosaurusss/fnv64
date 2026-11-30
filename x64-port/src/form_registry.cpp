@@ -3,34 +3,67 @@
 FormHandle FormRegistry::create(FormId id, std::uint8_t formType, std::uint32_t flags, std::size_t bytes,
                                 FormArena::Factory factory, void* user)
 {
-    if (id == 0 || !factory)
+    if (id == 0 || !factory || store_.find(id))
         return kInvalidHandle;
 
-    // Construct first, so a failure leaves the displaced form untouched.
-    FormBase* replacement = arena_.create(bytes, factory, user);
-    if (!replacement)
+    FormBase* form = arena_.create(bytes, factory, user);
+    if (!form)
         return kInvalidHandle;
-    replacement->set_form_id(id);
-    replacement->set_form_type(formType);
-    replacement->set_form_flags(flags);
-
-    FormBase* displaced = find(id);
-    const FormHandle handle = store_.add(id, formType, flags, replacement);
-    if (displaced)
-        arena_.destroy(displaced);
-    return handle;
+    form->set_form_id(id);
+    form->set_form_type(formType);
+    form->set_form_flags(flags);
+    return store_.add(id, formType, flags, form);
 }
 
-bool FormRegistry::destroy(FormHandle handle)
+bool FormRegistry::override_form(FormHandle handle, std::uint8_t formType, std::uint32_t flags,
+                                 const FormOverride& ops, void* user)
+{
+    FormBase* form = get(handle);
+    if (!form)
+        return false;
+    // ConstructObject refuses a differing type before it touches the old object.
+    if (form->form_type() != formType)
+        return false;
+
+    if (ops.clear)
+        ops.clear(form);
+    if (ops.reload)
+        ops.reload(form, user);
+
+    form->set_form_flags(flags);
+    return store_.set_flags(handle, flags);
+}
+
+bool FormRegistry::queue_delete(FormHandle handle)
 {
     FormBase* form = get(handle);
     if (!form)
         return false;
 
-    form->set_form_id(0);              // SetFormID(0): the form is no longer reachable by id
+    form->set_form_id(0);              // SetFormID(0): RemoveKey, RemoveIDFromDataHandler, iFormID = 0
     if (!store_.remove(handle))
         return false;
-    return arena_.destroy(form);       // deleting destructor, then Deallocate
+    // The editor-ID map is part of the index and is cleared here; the form itself survives until the deferred list is
+    // flushed, which is what lets a caller keep a pointer to it for the rest of the frame.
+    deferred_.push_back(form);
+    return true;
+}
+
+std::size_t FormRegistry::flush_deletions()
+{
+    const std::size_t count = deferred_.size();
+    for (FormBase* form : deferred_)
+        arena_.destroy(form);          // deleting destructor, then Deallocate
+    deferred_.clear();
+    return count;
+}
+
+bool FormRegistry::destroy(FormHandle handle)
+{
+    if (!queue_delete(handle))
+        return false;
+    flush_deletions();
+    return true;
 }
 
 bool FormRegistry::destroy_by_id(FormId id)

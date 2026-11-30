@@ -120,3 +120,17 @@ Why not the alternatives: an owning store would make a handle the only reference
 round trip, since the format and every caller assume a FormID key and explicit deletion; and mirroring outright would
 have to keep x86 addresses, which is the one thing a 64-bit port cannot do. The arena is the swap point — it can be
 replaced without touching a caller, whereas the identity rules cannot.
+
+Two engine behaviours the registry now reproduces, both confirmed against the reference rather than assumed:
+
+- **An override is in place.** `TESDataHandler::ConstructObject` (`0x00467bd0`) looks the FormID up, refuses a
+  differing type, and otherwise runs `ClearData`/`ClearFormData`/`InitializeComponent` on the *same object* before
+  `TESFile::LoadForm` applies the later record. `TESForm::SetFile` appends the later plugin to `m_kSourceFiles`, so the
+  owner master does not change. Nothing is allocated or freed, and the address does not move.
+- **Deletion is deferred.** `TESSaveLoadGame::DeleteForm` (`0x0085a2e0`) calls `SetFormID(0)` (`0x00485c10`, which
+  removes the map key and the data-handler ID), `RemoveFromDataStructures` (`0x00483c70`), clears the editor ID and puts
+  the form on `m_DeferredDeleteList`. The deleting destructor runs only when that list is flushed. `iFormID` reads 0
+  from the moment of unregistering; the pointer stays readable until the flush.
+
+Also corrected: extra-data type `0x0D` is **`ExtraScript`**, not a deletion record; `~ExtraScript` owns only a
+`ScriptLocals`. The deletion entry point is `TESSaveLoadGame::DeleteForm`, not the extra-data walk.

@@ -3,7 +3,6 @@
 
 #include <cstdint>
 #include <new>
-#include <vector>
 
 namespace
 {
@@ -15,14 +14,30 @@ struct TestForm : FormBase
     int value = 0;
     static int constructed;
     static int destroyed;
+    static int cleared;
+    static int reloaded;
 };
 
 int TestForm::constructed = 0;
 int TestForm::destroyed = 0;
+int TestForm::cleared = 0;
+int TestForm::reloaded = 0;
 
 FormBase* make_test_form(void* memory, void* user)
 {
     return new (memory) TestForm(*static_cast<int*>(user));
+}
+
+void clear_test_form(FormBase* form) noexcept
+{
+    ++TestForm::cleared;
+    static_cast<TestForm*>(form)->value = 0;
+}
+
+void reload_test_form(FormBase* form, void* user) noexcept
+{
+    ++TestForm::reloaded;
+    static_cast<TestForm*>(form)->value = *static_cast<int*>(user);
 }
 
 struct BigForm : FormBase
@@ -43,13 +58,18 @@ FormBase* refuse_form(void*, void*)
 {
     return nullptr;
 }
+
+void reset_counters()
+{
+    TestForm::constructed = TestForm::destroyed = TestForm::cleared = TestForm::reloaded = 0;
+}
 } // namespace
 
 TEST_CASE(form_registry_create_and_destroy_follow_the_engine_sequence)
 {
     PooledAllocator allocator;
     FormRegistry registry(allocator);
-    TestForm::constructed = TestForm::destroyed = 0;
+    reset_counters();
 
     int seed = 42;
     const auto handle = registry.create(0x00000010, 6, 0x00000008u, sizeof(TestForm), &make_test_form, &seed);
@@ -76,49 +96,118 @@ TEST_CASE(form_registry_create_and_destroy_follow_the_engine_sequence)
     CHECK_EQ(registry.destroy(handle), false);          // a stale handle destroys nothing
 }
 
-TEST_CASE(form_registry_override_replaces_type_and_pointer_under_one_handle)
+TEST_CASE(form_registry_refuses_to_create_a_second_form_with_a_live_id)
 {
+    // ConstructObject looks the id up first; creation is only for ids that are not live. Replacing the object here
+    // would destroy something another caller still points at, so the registry says no and leaves it alone.
     PooledAllocator allocator;
     FormRegistry registry(allocator);
-    TestForm::constructed = TestForm::destroyed = 0;
+    reset_counters();
 
     int first = 1;
     const auto handle = registry.create(0x00000020, 6, 0x8u, sizeof(TestForm), &make_test_form, &first);
-    const auto* original = registry.find(0x00000020);
-    CHECK(original != nullptr);
+    CHECK(handle != kInvalidHandle);
+    auto* original = registry.find(0x00000020);
 
     int second = 2;
-    const auto replaced = registry.create(0x00000020, 24, 0x2u, sizeof(TestForm), &make_test_form, &second);
-
-    CHECK_EQ(replaced, handle);                        // one handle for one FormID
+    CHECK_EQ(registry.create(0x00000020, 24, 0x2u, sizeof(TestForm), &make_test_form, &second), kInvalidHandle);
     CHECK_EQ(registry.live_forms(), 1u);
-    CHECK_EQ(TestForm::constructed, 2);
-    CHECK_EQ(TestForm::destroyed, 1);                  // the displaced object is gone, not leaked
-    auto* now = registry.find(0x00000020);
-    CHECK(now != nullptr);
-    CHECK(now != original);
-    CHECK_EQ(static_cast<TestForm*>(now)->value, 2);
-    CHECK_EQ(now->form_type(), 24u);
-    CHECK_EQ(now->form_flags(), 0x2u);
+    CHECK_EQ(TestForm::constructed, 1);                 // nothing new was built
+    CHECK_EQ(TestForm::destroyed, 0);                   // and nothing was displaced
+    CHECK_EQ(registry.find(0x00000020), original);
+    CHECK_EQ(original->form_type(), 6u);
+    CHECK_EQ(static_cast<TestForm*>(original)->value, 1);
+}
+
+TEST_CASE(form_registry_override_mutates_the_same_object)
+{
+    // The engine's override keeps the address: clear the components, apply the later record, append the source file.
+    PooledAllocator allocator;
+    FormRegistry registry(allocator);
+    reset_counters();
+
+    int first = 1;
+    const auto handle = registry.create(0x00000030, 6, 0x8u, sizeof(TestForm), &make_test_form, &first);
+    auto* form = registry.find(0x00000030);
+    CHECK(form != nullptr);
+
+    int second = 99;
+    const FormOverride ops{&clear_test_form, &reload_test_form};
+    CHECK(registry.override_form(handle, 6, 0x2u, ops, &second));
+
+    CHECK_EQ(registry.find(0x00000030), form);          // same object, same address
+    CHECK_EQ(TestForm::constructed, 1);
+    CHECK_EQ(TestForm::destroyed, 0);
+    CHECK_EQ(TestForm::cleared, 1);
+    CHECK_EQ(TestForm::reloaded, 1);
+    CHECK_EQ(static_cast<TestForm*>(form)->value, 99);
+    CHECK_EQ(form->form_flags(), 0x2u);
     CHECK(registry.matches_index(handle));
+}
+
+TEST_CASE(form_registry_override_refuses_a_different_type_before_touching_anything)
+{
+    PooledAllocator allocator;
+    FormRegistry registry(allocator);
+    reset_counters();
+
+    int first = 1;
+    const auto handle = registry.create(0x00000040, 6, 0x8u, sizeof(TestForm), &make_test_form, &first);
+    int second = 5;
+    const FormOverride ops{&clear_test_form, &reload_test_form};
+
+    CHECK_EQ(registry.override_form(handle, 24, 0x2u, ops, &second), false);
+    CHECK_EQ(TestForm::cleared, 0);
+    CHECK_EQ(TestForm::reloaded, 0);
+    CHECK_EQ(registry.find(0x00000040)->form_type(), 6u);
+    CHECK_EQ(registry.find(0x00000040)->form_flags(), 0x8u);
+}
+
+TEST_CASE(form_registry_defers_deletion_until_the_queue_is_flushed)
+{
+    // TESSaveLoadGame::DeleteForm unregisters now and frees later; the object stays valid for the rest of the frame.
+    PooledAllocator allocator;
+    FormRegistry registry(allocator);
+    reset_counters();
+
+    int seed = 1;
+    const auto keep = registry.create(0x00000050, 6, 0, sizeof(TestForm), &make_test_form, &seed);
+    const auto first = registry.create(0x00000051, 6, 0, sizeof(TestForm), &make_test_form, &seed);
+    const auto second = registry.create(0x00000052, 6, 0, sizeof(TestForm), &make_test_form, &seed);
+    auto* dying = registry.find(0x00000051);
+
+    CHECK(registry.queue_delete(first));
+    CHECK(registry.queue_delete(second));
+    CHECK_EQ(registry.find(0x00000051), nullptr);        // unregistered immediately
+    CHECK_EQ(registry.live_forms(), 1u);
+    CHECK_EQ(registry.queued_deletions(), 2u);
+    CHECK_EQ(TestForm::destroyed, 0);                    // but not destroyed yet
+    CHECK_EQ(registry.arena().live_forms(), 3u);
+    CHECK_EQ(dying->form_id(), 0u);                      // SetFormID(0) happened; the pointer is still readable
+
+    CHECK_EQ(registry.flush_deletions(), 2u);
+    CHECK_EQ(TestForm::destroyed, 2);
     CHECK_EQ(registry.arena().live_forms(), 1u);
+    CHECK_EQ(registry.queued_deletions(), 0u);
+    CHECK_EQ(registry.flush_deletions(), 0u);
+    CHECK(registry.matches_index(keep));
 }
 
 TEST_CASE(form_registry_rename_moves_the_object_and_the_key)
 {
     PooledAllocator allocator;
     FormRegistry registry(allocator);
-    TestForm::constructed = TestForm::destroyed = 0;
+    reset_counters();
 
     int seed = 7;
-    const auto handle = registry.create(0x00000030, 6, 0, sizeof(TestForm), &make_test_form, &seed);
-    auto* form = registry.find(0x00000030);
+    const auto handle = registry.create(0x00000060, 6, 0, sizeof(TestForm), &make_test_form, &seed);
+    auto* form = registry.find(0x00000060);
     CHECK(form != nullptr);
 
-    CHECK(registry.rename(handle, 0x00000031));
-    CHECK(registry.find(0x00000030) == nullptr);
-    CHECK_EQ(registry.find(0x00000031), form);
-    CHECK_EQ(form->form_id(), 0x00000031u);
+    CHECK(registry.rename(handle, 0x00000061));
+    CHECK(registry.find(0x00000060) == nullptr);
+    CHECK_EQ(registry.find(0x00000061), form);
+    CHECK_EQ(form->form_id(), 0x00000061u);
     CHECK(registry.matches_index(handle));
 
     // Renaming to zero unregisters, which is the deletion path's first step; the object is still alive.
@@ -132,28 +221,15 @@ TEST_CASE(form_registry_keeps_flags_in_step_with_the_object)
 {
     PooledAllocator allocator;
     FormRegistry registry(allocator);
-    TestForm::constructed = TestForm::destroyed = 0;
+    reset_counters();
 
     int seed = 0;
-    const auto handle = registry.create(0x00000040, 6, 0x8u, sizeof(TestForm), &make_test_form, &seed);
+    const auto handle = registry.create(0x00000070, 6, 0x8u, sizeof(TestForm), &make_test_form, &seed);
     CHECK(registry.set_flags(handle, 0xau));
     CHECK_EQ(registry.index().flags_of(handle), 0xau);
-    CHECK_EQ(registry.find(0x00000040)->form_flags(), 0xau);
+    CHECK_EQ(registry.find(0x00000070)->form_flags(), 0xau);
     CHECK(registry.matches_index(handle));
     CHECK_EQ(registry.set_flags(handle + 1000, 1), false);
-}
-
-TEST_CASE(form_registry_destroys_by_form_id)
-{
-    PooledAllocator allocator;
-    FormRegistry registry(allocator);
-    TestForm::constructed = TestForm::destroyed = 0;
-
-    int seed = 3;
-    registry.create(0x00000050, 6, 0, sizeof(TestForm), &make_test_form, &seed);
-    CHECK(registry.destroy_by_id(0x00000050u));
-    CHECK_EQ(TestForm::destroyed, 1);
-    CHECK_EQ(registry.destroy_by_id(0x00000050u), false);
 }
 
 TEST_CASE(form_registry_uses_the_heap_for_a_form_bigger_than_the_largest_pool)
@@ -161,9 +237,9 @@ TEST_CASE(form_registry_uses_the_heap_for_a_form_bigger_than_the_largest_pool)
     PooledAllocator allocator;
     FormRegistry registry(allocator);
 
-    const auto handle = registry.create(0x00000060, 6, 0, sizeof(BigForm), &make_big_form, nullptr);
+    const auto handle = registry.create(0x00000080, 6, 0, sizeof(BigForm), &make_big_form, nullptr);
     CHECK(handle != kInvalidHandle);
-    auto* form = registry.find(0x00000060);
+    auto* form = registry.find(0x00000080);
     CHECK(form != nullptr);
     CHECK_EQ(registry.arena().allocator().from_pool(form), false);   // 2000 bytes is past the 596-byte table
     CHECK(registry.arena().bytes_of(form) >= sizeof(BigForm));
@@ -177,11 +253,12 @@ TEST_CASE(form_registry_refuses_bad_input_without_changing_anything)
 {
     PooledAllocator allocator;
     FormRegistry registry(allocator);
+    reset_counters();
 
     int seed = 0;
     CHECK_EQ(registry.create(0, 6, 0, sizeof(TestForm), &make_test_form, &seed), kInvalidHandle);
-    CHECK_EQ(registry.create(0x00000070, 6, 0, sizeof(TestForm), nullptr, &seed), kInvalidHandle);
-    CHECK_EQ(registry.create(0x00000070, 6, 0, sizeof(TestForm), &refuse_form, nullptr), kInvalidHandle);
+    CHECK_EQ(registry.create(0x00000090, 6, 0, sizeof(TestForm), nullptr, &seed), kInvalidHandle);
+    CHECK_EQ(registry.create(0x00000090, 6, 0, sizeof(TestForm), &refuse_form, nullptr), kInvalidHandle);
     CHECK_EQ(registry.live_forms(), 0u);
     CHECK_EQ(registry.arena().live_forms(), 0u);
 }

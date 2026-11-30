@@ -39,8 +39,18 @@ and destroys through `PooledAllocator`; and `FormRegistry` performs the engine's
 - **owning store** — `FormStore`/arena owns forms, handles are the only references;
 - **hybrid** — owning store for base forms, explicit deletion for references, matching how the save loader behaves.
 
-**Accept**: a test that deletes a form the way the save loader does (extra type `0xD` path) and finds it gone from the
-registry and from `ids()`; a test that an override from a later plugin replaces type and pointer under one handle.
+**Accept**: a test that deletes a form the way the save loader does (`TESSaveLoadGame::DeleteForm`: `SetFormID(0)`,
+unregister, deferred free) and finds it gone from the registry and from `ids()`, with the object still readable until
+the queue is flushed; a test that an override from a later plugin keeps the same handle **and the same address**, is
+cleared and reloaded, and appends the source file.
+
+**Note (2026-11-30)**: the earlier wording said "extra type 0xD" deleted a form. It does not — extra-data type `0x0D`
+is `ExtraScript`. The save loader's deletion is `TESSaveLoadGame::DeleteForm` (`0x0085a2e0`), and an override is an
+in-place `ClearData`/`InitializeComponent` plus `LoadForm` on the existing object, not a replacement.
+
+**State**: `FormBase`, `FormArena` and `FormRegistry` implement both accept criteria (`src/form_base.hpp`,
+`src/form_arena.*`, `src/form_registry.*`), including the deferred deletion queue. What is missing is the type-specific
+half: `ClearData`, `InitializeComponent` and `LoadForm` per form type, which is WP4.
 
 **Risk**: the choice is observable through save loading, so it cannot be changed later without touching saves.
 
