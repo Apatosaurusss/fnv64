@@ -2,6 +2,7 @@
 
 #include <cstddef>
 #include <cstdint>
+#include <string>
 
 #include "form_base.hpp"
 
@@ -153,6 +154,13 @@ bool register_object_constructor(std::uint8_t type, std::size_t portSize, FormCo
 std::size_t port_form_size(std::uint8_t type) noexcept;
 FormConstructor form_constructor(std::uint8_t type) noexcept;
 
+// The EDID chunk of a record, read the way every decoder reads chunk text: the terminator is optional, an embedded NUL
+// ends the string, and a missing terminator means the whole chunk. The first EDID wins. `out` is cleared and false is
+// returned when the record has no EDID or cannot be walked. `out` is left alone when it is null.
+bool decode_editor_id(const void* record, std::size_t recordBytes, std::string* out) noexcept;
+
 // Constructs `type` the way CreateFormOfType does. Null with no registered constructor; error is set in that case.
+// When the form is built and `editorId` is non-null, the record's EDID is written there through decode_editor_id; the
+// default leaves the call sites that do not want the string unchanged.
 FormBase* construct_form(std::uint8_t type, void* memory, const void* record, std::size_t recordBytes,
-                         const char** error) noexcept;
+                         const char** error, std::string* editorId = nullptr) noexcept;
