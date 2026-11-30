@@ -13,6 +13,7 @@ public:
 
     std::size_t page_size() const { return pageSize_; }
     std::size_t capacity() const { return size_; }
+    std::byte* base() const noexcept { return base_; }
     std::byte* commit(std::size_t offset, std::size_t bytes) noexcept;
     bool decommit(std::size_t offset, std::size_t bytes) noexcept;
 

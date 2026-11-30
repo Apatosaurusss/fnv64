@@ -42,6 +42,11 @@ invariant must be replaced explicitly, not silently dropped.
 
 **Risk**: allocation sizes are passed from `sizeof(T)` everywhere; changing layout changes every call.
 
+**State**: the pool path exists (`src/fixed_pool.*`) with the 37 specs read from `SpecifyPools` (`0x00866770`) and the
+engine's rounding rule; page-at-a-time commit, an intrusive free list, and `size_of` by ownership instead of
+`ptr >> 24`. Remaining: page return, `AbstractHeap` coalescing, the scrap-heap cache, TLS heap selection and
+`ProcessMemoryProblem`.
+
 ## WP3 — File layer and VFS
 
 **Inputs**: `PLATFORM.md`, the existing readers.
