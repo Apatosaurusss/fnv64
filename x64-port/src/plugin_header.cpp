@@ -1,4 +1,5 @@
 #include "plugin_header.hpp"
+#include "form_type.hpp"
 #include <deque>
 #include "read_only_file.hpp"
 #include "zlib_decode.hpp"
@@ -449,8 +450,10 @@ std::string populate_loaded_records(const std::vector<std::string>& paths, Loade
                     current = {slot, record};
                 continue;
             }
+            char signature[5] = {record.type[0], record.type[1], record.type[2], record.type[3], 0};
+            const std::uint8_t formType = form_type::from_signature(form_type::pack_signature(signature));
             records.push_back({slot, record});
-            if (registry.add(id, &records.back()) == kInvalidHandle)
+            if (registry.add(id, formType, &records.back()) == kInvalidHandle)
                 return "Loaded form registry exhausted its handle slots";
         }
     }

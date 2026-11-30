@@ -19,12 +19,13 @@ std::uint8_t FormStore::handle_generation(FormHandle handle) noexcept
     return static_cast<std::uint8_t>(handle >> 24);
 }
 
-FormHandle FormStore::add(FormId id, void* form)
+FormHandle FormStore::add(FormId id, std::uint8_t formType, void* form)
 {
     if (const auto existing = by_id_.find(id); existing != by_id_.end())
     {
         auto& slot = slots_[existing->second];
         slot.form = form;
+        slot.formType = formType;
         return make_handle(existing->second, slot.generation);
     }
 
@@ -59,6 +60,7 @@ FormHandle FormStore::add(FormId id, void* form)
     auto& slot = slots_[index];
     slot.id = id;
     slot.form = form;
+    slot.formType = formType;
     slot.live = true;
     return make_handle(index, slot.generation);
 }
@@ -101,6 +103,19 @@ void* FormStore::get(FormHandle handle) const
     if (!slot.live || slot.generation != handle_generation(handle))
         return nullptr;
     return slot.form;
+}
+
+std::optional<std::uint8_t> FormStore::type(FormHandle handle) const
+{
+    if (handle == kInvalidHandle)
+        return std::nullopt;
+    const auto index = handle_index(handle);
+    if (index >= slots_.size())
+        return std::nullopt;
+    const auto& slot = slots_[index];
+    if (!slot.live || slot.generation != handle_generation(handle))
+        return std::nullopt;
+    return slot.formType;
 }
 
 std::optional<FormHandle> FormStore::find(FormId id) const

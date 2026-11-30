@@ -47,9 +47,12 @@ class FormStore
 {
 public:
     // Replaces any live entry with the same id, as a later plugin in the load order overrides an earlier one.
-    FormHandle add(FormId id, void* form);
+    // formType is the record-type index from form_type.hpp; it travels with the entry because the engine stores the
+    // type in the object itself and every loader dispatches on it.
+    FormHandle add(FormId id, std::uint8_t formType, void* form);
     bool remove(FormHandle handle);
     void* get(FormHandle handle) const;
+    std::optional<std::uint8_t> type(FormHandle handle) const;
     std::optional<FormHandle> find(FormId id) const;
 
     std::size_t size() const noexcept { return by_id_.size(); }
@@ -59,6 +62,7 @@ private:
     struct Slot
     {
         FormId id = 0;
+        std::uint8_t formType = 0;
         std::uint8_t generation = 1;
         void* form = nullptr;
         bool live = false;
