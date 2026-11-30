@@ -19,11 +19,6 @@ public:
     FormBase(const FormBase&) = delete;
     FormBase& operator=(const FormBase&) = delete;
 
-    // Forms are placement-constructed inside FormArena blocks, so a delete-expression exists only to reach the
-    // most-derived destructor through the vtable. The storage itself belongs to the arena, never to operator delete.
-    static void operator delete(void*) noexcept {}
-    static void operator delete(void*, std::size_t) noexcept {}
-
     FormId form_id() const noexcept { return id_; }
     std::uint8_t form_type() const noexcept { return form_type_; }
     std::uint32_t form_flags() const noexcept { return flags_; }

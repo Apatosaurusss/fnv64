@@ -964,9 +964,9 @@ int main(int argc, char** argv)
                 continue;
             }
             ++decoded[type];
-            // The delete-expression runs the most-derived destructor; FormBase::operator delete is a no-op because
-            // the storage belongs to the caller.
-            delete form;
+            // Explicit destructor call through the base pointer: virtual, so the most-derived destructor runs and
+            // no deallocation happens (the storage belongs to the caller).
+            form->~FormBase();
         }
 
         std::cout << "Supported retail records: " << supportedRecords << ", decoded: " << (supportedRecords - failures)

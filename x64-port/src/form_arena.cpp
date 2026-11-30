@@ -39,9 +39,9 @@ bool FormArena::destroy(FormBase* object) noexcept
     // Read the charged size while the block is still ours, then dispatch the destructor of the most derived type and
     // return the block to the same allocator that produced it.
     const std::size_t bytes = allocator_.size_of(object);
-    // The delete-expression dispatches the most-derived destructor through the vtable; FormBase::operator delete
-    // is a no-op, so the arena block itself is not freed here.
-    delete object;
+    // An explicit destructor call through a FormBase* IS a virtual call when the destructor is virtual, so the
+    // most-derived destructor runs while the storage stays with the allocator.
+    object->~FormBase();
     const bool released = allocator_.deallocate(object);
 
     --liveForms_;
