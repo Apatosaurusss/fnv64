@@ -55,6 +55,14 @@ FormId resolve_record_id(std::size_t slot, const std::vector<std::size_t>& maste
     return (static_cast<FormId>(owner) << 24) | local;
 }
 
+bool looks_up_existing_form(std::size_t slot, FormId resolvedId) noexcept
+{
+    if (slot != 0)
+        return true;
+    const auto local = resolvedId & 0x00ffffffu;
+    return local != 0 && local <= 0x7ff;
+}
+
 StatLoadStats load_order_stats(FormRegistry& registry, const std::vector<std::string>& pluginPaths)
 {
     StatLoadStats stats;
@@ -123,8 +131,10 @@ StatLoadStats load_order_stats(FormRegistry& registry, const std::vector<std::st
                 continue;
             ++stats.records;
 
+            // TESForm::IsReservedFormID (0x0047c8xx family) tests only the masked local id: 1..0x7ff is reserved in
+            // every file, whatever the plugin's own index is. The high byte must not enter the test.
             const auto local = record.formId & 0x00ffffffu;
-            if (local != 0 && local <= 0x7ff && form_id_plugin(record.formId) != 0)
+            if (local != 0 && local <= 0x7ff)
                 ++stats.reservedIds;
             const auto id = resolve_record_id(slot, masterSlots[slot], record.formId);
 
@@ -147,7 +157,9 @@ StatLoadStats load_order_stats(FormRegistry& registry, const std::vector<std::st
             const auto editorId = fields.editorId;
             StatJob job{std::move(fields)};
 
-            const auto live = registry.find(id);
+            // TESDataHandler::ConstructObject (0x00467bd0) skips the live-form lookup for the first file unless the id
+            // is reserved: abNoExistingForms is true only for the first compiled file. Every later file always looks up.
+            const auto live = looks_up_existing_form(slot, id) ? registry.find(id) : nullptr;
             if (live)
             {
                 // ConstructObject refuses a differing type before it touches the old object.

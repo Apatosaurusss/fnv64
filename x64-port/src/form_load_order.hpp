@@ -17,6 +17,12 @@
 // names the plugin itself.
 FormId resolve_record_id(std::size_t slot, const std::vector<std::size_t>& masterSlots, FormId fileLocalId) noexcept;
 
+// TESDataHandler::ConstructObject (0x00467bd0) guards its live-form lookup with
+//     if (!abNoExistingForms || IsReservedFormID(file->GetFormID()))
+// where abNoExistingForms is true only for the first compiled file (slot 0). So a first-file record looks up an existing
+// form only in the reserved 1..0x7ff range; every record in every later file always looks up and can override.
+bool looks_up_existing_form(std::size_t slot, FormId resolvedId) noexcept;
+
 struct StatLoadStats
 {
     std::size_t plugins = 0;

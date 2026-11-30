@@ -158,6 +158,37 @@ TEST_CASE(pooled_allocator_routes_a_request_to_the_matching_pool)
     CHECK(allocator.deallocate(largest));
 }
 
+TEST_CASE(pooled_allocator_spills_to_the_heap_when_a_pool_budget_is_spent)
+{
+    // MemoryManager::Allocate (0x00aa3e40) treats the pool as a budget: once its pages are handed out the request goes
+    // to the general heap. A whole-master load depends on this; without it, load fails at 8,192 cells or 161,280 refs.
+    const PoolSpec tiny[] = {{8, 4096}};   // one page: 512 eight-byte blocks
+    PooledAllocator allocator(tiny, 1);
+
+    std::vector<void*> live;
+    for (int i = 0; i < 512; ++i)
+    {
+        auto* block = allocator.allocate(8);
+        CHECK(block != nullptr);
+        CHECK(allocator.from_pool(block));
+        live.push_back(block);
+    }
+    CHECK_EQ(allocator.pool_for(8)->committed_pages(), 1u);
+
+    // The page is spent, so the next request must come from the heap and still be a valid, sized, releasable block.
+    auto* spilled = allocator.allocate(8);
+    CHECK(spilled != nullptr);
+    CHECK_EQ(allocator.from_pool(spilled), false);
+    // HeapArena's smallest payload is 16, so size_of reports 16 for an eight-byte request (see heap_arena.hpp).
+    CHECK_EQ(allocator.size_of(spilled), 16u);
+    *static_cast<std::uint64_t*>(spilled) = 0x0123456789abcdefull;
+    CHECK_EQ(*static_cast<std::uint64_t*>(spilled), 0x0123456789abcdefull);
+
+    CHECK(allocator.deallocate(spilled));
+    for (auto* block : live)
+        CHECK(allocator.deallocate(block));
+}
+
 TEST_CASE(pooled_allocator_steadies_after_a_warm_up)
 {
     // Allocation and release repeatedly at the same size must stop asking the system for pages.

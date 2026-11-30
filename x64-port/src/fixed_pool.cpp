@@ -1,6 +1,7 @@
 #include "fixed_pool.hpp"
 
-FixedPool::FixedPool(PoolSpec spec) noexcept : spec_(spec), pages_(spec.reserveBytes)
+FixedPool::FixedPool(PoolSpec spec) noexcept
+    : spec_(spec), pages_(spec.reserveBytes)
 {
     // The reference carves at the block size because a free-list link is 4 bytes there. On x64 the link is 8 bytes, so
     // a 12-byte block would put an 8-byte pointer at 12, 24, 36 ... and leave every odd block 4-byte aligned. The
@@ -67,13 +68,19 @@ bool FixedPool::owns(const void* block) const noexcept
     return bytes >= pages_.base() && bytes < pages_.base() + committedPages_ * pages_.page_size();
 }
 
-PooledAllocator::PooledAllocator() : heap_(64 * 1024 * 1024, 256 * 1024)
+PooledAllocator::PooledAllocator() : PooledAllocator(kPoolSpecs, kPoolCount) {}
+
+PooledAllocator::PooledAllocator(const PoolSpec* specs, std::size_t count)
+    : heap_(512 * 1024 * 1024, 1024 * 1024)
 {
-    for (std::size_t i = 0; i < kPoolCount; ++i)
+    // The heap reserves address space and commits pages on demand, so the reservation is not resident memory. It has to
+    // be this large because a whole master spills tens of megabytes of references and cells past their pool budgets.
+    for (std::size_t i = 0; i < count; ++i)
     {
-        auto* pool = new FixedPool(kPoolSpecs[i]);
+        auto* pool = new FixedPool(specs[i]);
         pools_.push_back(pool);
-        by_size_[kPoolSpecs[i].blockSize / 4] = pool;
+        if (specs[i].blockSize / 4 <= kLargestPooledSize / 4)
+            by_size_[specs[i].blockSize / 4] = pool;
     }
 }
 
@@ -123,7 +130,11 @@ FixedPool* PooledAllocator::pool_for(std::size_t bytes) noexcept
 void* PooledAllocator::allocate(std::size_t bytes) noexcept
 {
     if (FixedPool* pool = pool_for(bytes))
-        return pool->allocate();
+        if (void* block = pool->allocate())
+            return block;
+
+    // The reference pool is a budget, not a limit: when its pages are spent MemoryManager::Allocate (0x00aa3e40)
+    // hands the request to the general heap, which is why a whole master can be loaded without over-reserving pools.
     return heap_.allocate(round_size(bytes));
 }
 

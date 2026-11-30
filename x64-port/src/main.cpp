@@ -1050,7 +1050,7 @@ int main(int argc, char** argv)
         };
 
         FormRegistry registry;
-        std::size_t records = 0, loaded = 0, failed = 0;
+        std::size_t records = 0, loaded = 0, failed = 0, duplicates = 0;
         std::string firstError;
         std::string sample;
 
@@ -1067,6 +1067,18 @@ int main(int argc, char** argv)
                     firstError = payload.error;
                 continue;
             }
+            if (registry.find(record.formId))
+            {
+                ++duplicates;
+                ++failed;
+                if (firstError.empty())
+                {
+                    char reason[96];
+                    std::snprintf(reason, sizeof(reason), "duplicate live FormID 0x%08x", record.formId);
+                    firstError = reason;
+                }
+                continue;
+            }
             FormJob job{payload.bytes.data(), payload.bytes.size(), construct};
             const auto flags = loaded_form_flags(record.flags, false, fileIsMaster, true);
             const auto handle = registry.create(record.formId, formType, flags, portSize, run, &job);
@@ -1074,7 +1086,11 @@ int main(int argc, char** argv)
             {
                 ++failed;
                 if (firstError.empty())
-                    firstError = "constructor rejected the record";
+                {
+                    char reason[96];
+                    std::snprintf(reason, sizeof(reason), "constructor rejected record 0x%08x", record.formId);
+                    firstError = reason;
+                }
                 continue;
             }
             ++loaded;
@@ -1087,7 +1103,8 @@ int main(int argc, char** argv)
             }
         }
 
-        std::cout << sig << " records: " << records << ", loaded " << loaded << ", failed " << failed << '\n';
+        std::cout << sig << " records: " << records << ", loaded " << loaded << ", failed " << failed
+                  << ", duplicates " << duplicates << '\n';
         if (!firstError.empty())
             std::cout << "first failure: " << firstError << '\n';
         if (!sample.empty())

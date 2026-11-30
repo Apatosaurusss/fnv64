@@ -20,6 +20,10 @@ struct PoolSpec
 };
 
 // 8, 12, 16 ... 596. CreateMemoryPool rejects anything below 8, which is also the width of a free-list link on x64.
+//
+// reserveBytes is the pool's page budget, not a hard allocation limit: the reference commits pages from it until it is
+// spent and then spills the request to the general heap (MemoryManager::Allocate, 0x00aa3e40), so the table below is
+// copied verbatim and the port does the same.
 inline constexpr std::size_t kPoolCount = 37;
 inline constexpr PoolSpec kPoolSpecs[kPoolCount] = {
     {8, 0x600000},    {12, 0x500000},   {16, 0x400000},   {20, 0x400000},   {24, 0x800000},
@@ -86,6 +90,9 @@ class PooledAllocator
 {
 public:
     PooledAllocator();
+    // Test seam: build the routing table from a caller-supplied set, so a small pool can be exhausted without the
+    // six-megabyte reserve the shipped table uses.
+    PooledAllocator(const PoolSpec* specs, std::size_t count);
     ~PooledAllocator();
     PooledAllocator(const PooledAllocator&) = delete;
     PooledAllocator& operator=(const PooledAllocator&) = delete;

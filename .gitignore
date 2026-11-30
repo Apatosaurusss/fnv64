@@ -13,3 +13,5 @@ results*.json
 /x64-port/build/
 /logs/
 __pycache__/
+
+x64-port/logs/

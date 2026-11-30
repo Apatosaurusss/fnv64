@@ -10,8 +10,8 @@
 
 // TESLoadScreen (form type 75, record LSCR).
 //
-// Reference shape: TESForm, TESTexture, TESDescription; the reference factory table asserts 0x40. The port keeps the
-// values the loading menu reads and lets the compiler choose the size.
+// Reference shape: TESForm, TESTexture, TESDescription; the factory table records 0x40 as the class size. The port
+// keeps the values the loading menu reads and lets the compiler choose the size.
 //
 // Entry points: TESLoadScreen::Load 0x005a68d0, constructor 0x005a66e0, ClearData 0x005a6880, InitItem 0x005a6b70,
 // ClearLoadFormList 0x005a6e50, InitializeComponent (Save) 0x005a68b0 and IsDefaultLoadScreen 0x005a7110.
@@ -32,10 +32,12 @@
 // MODL is not read by the reference. It is accepted here as the port's model path (MODL only, exactly like STAT/ACTI;
 // MODT/MODD/MOSD/MODS are model data, not paths) so an LSCR record written that way still yields a path.
 //
-// RNAM/DNAM: the FNV reference has neither. There is no rotation or zoom chunk in TESLoadScreen::Load, and the only
-// ...NAM tag in the switch is FNAM, the deprecated-data warning above. They are therefore skipped as unknown tags
-// rather than given invented widths. Rotation/zoom, when it exists, comes from the TESLoadScreenType that WMI1 points
-// at (GetLoadScreenTypeDataType, 0x005a7130, reads that type's +0x18), not from the LSCR record.
+// Rotation/zoom: the FNV reference has none. TESLoadScreen::Load has no ONAM/ZNAM case (the FO4 shape: rotation min/max
+// int16 pair, 4 bytes; zoom min/max float pair, 8 bytes) and no RNAM/SNAM case (the Skyrim shape: initial rotation
+// int16[3], 6 bytes; initial scale float, 4 bytes). The only ...NAM case in the switch is FNAM, the deprecated-data
+// warning above, so those tags are skipped as unknown rather than given invented widths. Rotation/zoom, when it exists,
+// comes from the TESLoadScreenType that WMI1 points at (GetLoadScreenTypeDataType, 0x005a7130, reads that type's
+// +0x18), not from the LSCR record.
 
 // WorldCellRecord (src/tesloadscreen.h asserts 12 bytes with all three fields at 0, 4 and 8). Stored as the serialized
 // ids; InitItem remaps them later.

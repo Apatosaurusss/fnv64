@@ -18,6 +18,19 @@ TEST_CASE(resolve_record_id_maps_masters_self_and_reserved_ids)
     CHECK_EQ(resolve_record_id(3, masters, 0x01000000), 0x01000000u);
 }
 
+TEST_CASE(first_file_looks_up_only_reserved_ids)
+{
+    // ConstructObject's guard: abNoExistingForms is true only for the first compiled file, so slot 0 consults the live
+    // table only for the reserved 1..0x7ff range. Every later file always looks up and can override.
+    CHECK(looks_up_existing_form(0, 0x00000012u));
+    CHECK(looks_up_existing_form(0, 0x000007ffu));
+    CHECK_EQ(looks_up_existing_form(0, 0x00000800u), false);
+    CHECK_EQ(looks_up_existing_form(0, 0x00001234u), false);
+    CHECK_EQ(looks_up_existing_form(0, 0u), false);       // local id 0 is not reserved
+    CHECK(looks_up_existing_form(1, 0x01001234u));
+    CHECK(looks_up_existing_form(1, 0x00001234u));
+}
+
 TEST_CASE(resolve_record_id_with_no_masters_uses_the_plugin_slot)
 {
     const std::vector<std::size_t> none;
