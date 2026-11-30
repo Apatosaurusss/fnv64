@@ -181,9 +181,11 @@ BsaArchiveResult index_bsa_archive(const std::string& path)
             fileNames.emplace_back(begin, end);
             cursor = static_cast<std::size_t>(end - names.begin()) + 1;
         }
-        if (cursor != names.size())
+        // The retail Voices1 archive pads this table with zero bytes.
+        if (std::any_of(names.begin() + static_cast<std::ptrdiff_t>(cursor), names.end(),
+                        [](char byte) { return byte != '\0'; }))
         {
-            result.error = "BSA filename table contains bytes beyond its file names";
+            result.error = "BSA filename table contains nonzero bytes after its file names";
             return result;
         }
     }

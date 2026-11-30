@@ -77,22 +77,34 @@ TEST_CASE(bsa_index_uses_folder_record_offsets)
         CHECK(static_cast<bool>(output));
     }
 
-    const auto result = index_bsa_archive(fixture.path.string());
+    const auto result = index_bsa_archive(fixture.path.u8string());
     CHECK(result.valid);
     CHECK_EQ(result.files.size(), 2u);
     CHECK_EQ(result.files[0].path, std::string("alpha\\A.dat"));
     CHECK_EQ(result.files[1].path, std::string("beta\\B.dat"));
 
-    // A declared filename table must be fully consumed by its file count.
+    // Include two distinct payload bytes after the declared table and any padding.
+    bytes.resize(fileDataOffset + 3);
+    put_file_record(bytes, folderDataStart + 6, static_cast<std::uint32_t>(fileDataOffset + 2));
+    put_file_record(bytes, folderDataStart + betaFolderBlockSize + 7,
+                    static_cast<std::uint32_t>(fileDataOffset + 1));
     put_u32(bytes, 28, fileNamesLength + 1);
     put_u32(bytes, headerSize + 12, static_cast<std::uint32_t>(folderDataStart + betaFolderBlockSize +
                                                                fileNamesLength + 1));
     put_u32(bytes, headerSize + 16 + 12, static_cast<std::uint32_t>(folderDataStart + fileNamesLength + 1));
-    {
+
+    const auto write_fixture = [&] {
         std::ofstream output(fixture.path, std::ios::binary | std::ios::trunc);
         output.write(reinterpret_cast<const char*>(bytes.data()), static_cast<std::streamsize>(bytes.size()));
+        output.close();
         CHECK(static_cast<bool>(output));
-    }
-    const auto malformed = index_bsa_archive(fixture.path.string());
-    CHECK_EQ(malformed.valid, false);
+    };
+    write_fixture();
+    CHECK(index_bsa_archive(fixture.path.u8string()).valid);
+
+    bytes[fileDataOffset] = 'X';
+    write_fixture();
+    const auto malformed = index_bsa_archive(fixture.path.u8string());
+    CHECK(!malformed.valid);
+    CHECK(malformed.error.find("nonzero bytes") != std::string::npos);
 }
