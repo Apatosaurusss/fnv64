@@ -8,10 +8,10 @@ This tracker covers verified work in the local x64 tree. Each percentage describ
 | --- | ---: | --- |
 | 1. Separate x64 target | 100% | Built an x64 PE32+ executable and kept the x86 reference build inputs intact. |
 | 2. Prove build and startup | 100% | Reproducible launch reads installed GOG data and writes logs. An induced exception produced a valid AMD64 minidump. Its exception stream contained the expected code `0xe0424e56`. |
-| 3. Make the data model x64 safe | 20% | Verified 64-bit file offsets and page operations, retail format readers, 67,282 byte-identical save change-form headers, and change-form lookup by saved FormID. Verified rooted NIF transforms and NiTriShapeData decoding with retail meshes. Most engine layouts, assembly, calling conventions, ownership, and save restoration remain open. |
+| 3. Make the data model x64 safe | 25% | Verified 64-bit file offsets and page operations, retail format readers, 67,282 byte-identical save change-form headers, and change-form lookup by saved FormID. Verified rooted NIF transforms and NiTriShapeData decoding with retail meshes. The allocator's pool table, routing and general-purpose heap are ported and tested, replacing the x86 region invariant. Most other engine layouts, assembly, calling conventions, ownership, and save restoration remain open. |
 | 4. Port libraries and platform interfaces | 5% | Static x64 zlib and Windows diagnostics are exercised. Graphics, audio and video, physics, and native plugin integration remain open. |
 | 5. Port a playable vertical slice | 0% | World startup, simulation, rendering, and interaction remain open. |
-| 6. Raise the memory ceiling | 5% | Page commit and decommit at a 4 GiB offset passed. Engine allocator migration and memory pressure checks remain open. |
+| 6. Raise the memory ceiling | 10% | Page commit and decommit at a 4 GiB offset passed, and the allocator no longer depends on 32-bit regions or ptr >> 24. Engine-wide allocation sizes (sizeof(T) at every call site), scrap and TLS heap contexts, and memory-pressure checks remain open. |
 | 7. Add fixes behind switches | 0% | Regression checks for individual engine fixes remain open. |
 | 8. Reach compatibility milestones | 0% | Campaign, DLC, save restoration, and mod compatibility milestones remain open. |
 
@@ -25,7 +25,7 @@ The port is checked two ways, and neither needs the game to be run.
 
 - `fnv64_x64_tests` (`ctest`) covers the readers and the allocator: BSA headers and 64-bit table bounds, subrecord
   indexing with extended sizes, save change-form headers and packed references, zlib round trips, page
-  commit/decommit past 4 GiB, form handles, and the path helpers.
+  commit/decommit past 4 GiB, form handles, pools and the general-purpose heap, and the path helpers.
 - `x64-port/tests/differential/` builds the reference translation unit with the repository's Visual C++ 2008 SP1 and
   runs the same corpus through it and through the port. Paths currently agree on 160 cases (1,600 lines when each
   primitive is compared separately).
