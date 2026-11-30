@@ -88,6 +88,7 @@ target_sources(fnv64_core PRIVATE
     src/tes_region.cpp
     src/tes_reputation.cpp
     src/tes_script_form.cpp
+    src/tes_skill.cpp
     src/tes_sound.cpp
     src/tes_spell_item.cpp
     src/tes_texture_set.cpp
@@ -173,6 +174,7 @@ if(FNV64_BUILD_TESTS)
         tests/test_tes_recipe_category.cpp
         tests/test_tes_reputation.cpp
         tests/test_tes_script_form.cpp
+        tests/test_tes_skill.cpp
         tests/test_tes_sound.cpp
         tests/test_tes_spell_item.cpp
         tests/test_tes_texture_set.cpp

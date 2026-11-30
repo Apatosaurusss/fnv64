@@ -64,17 +64,18 @@ TEST_CASE(form_factory_has_no_case_for_the_types_construct_object_handles)
 
 TEST_CASE(form_factory_dispatches_to_a_registered_constructor)
 {
-    // Types 6 and 7 are now registered by the real x64 form ports; use an unported type here.
-    const auto* entry = reference_form_type(15);   // TESSkill: has a factory row, no port yet
-    CHECK(entry != nullptr);
+    // Type 3 (GMST) has no factory row and no form port, so no other test can claim the slot. The factory-row
+    // assertion stays on a real type above; this case is only about dispatch.
+    constexpr std::uint8_t stub = 3;
+    CHECK(reference_form_type(stub) == nullptr);
 
-    CHECK(register_form_constructor(15, &make_factory_form));
-    CHECK_EQ(register_form_constructor(15, &make_factory_form), false);   // one constructor per type
+    CHECK(register_object_constructor(stub, sizeof(FactoryForm), &make_factory_form));
+    CHECK_EQ(register_object_constructor(stub, sizeof(FactoryForm), &make_factory_form), false);   // one constructor per type
 
     alignas(FormBase) unsigned char memory[64] = {};
     const unsigned char record[4] = {0xab, 0, 0, 0};
     const char* error = "unchanged";
-    FormBase* form = construct_form(15, memory, record, sizeof(record), &error);
+    FormBase* form = construct_form(stub, memory, record, sizeof(record), &error);
     CHECK(form != nullptr);
     CHECK(error == nullptr);
     CHECK_EQ(constructorCalls, 1);
@@ -87,7 +88,7 @@ TEST_CASE(form_factory_refuses_what_it_cannot_construct)
     alignas(FormBase) unsigned char memory[64] = {};
 
     const char* error = nullptr;
-    CHECK(construct_form(3, memory, nullptr, 0, &error) == nullptr);    // GMST goes to the settings collection
+    CHECK(construct_form(0, memory, nullptr, 0, &error) == nullptr);    // type 0 is NONE, never constructible
     CHECK(error != nullptr);
     CHECK(std::string(error).find("ConstructObject") != std::string::npos);
 

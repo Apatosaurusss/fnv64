@@ -46,6 +46,7 @@
 #include "tes_reputation.hpp"
 #include "tes_region.hpp"
 #include "tes_script_form.hpp"
+#include "tes_skill.hpp"
 #include "tes_sound.hpp"
 #include "tes_spell_item.hpp"
 #include "tes_texture_set.hpp"
@@ -311,6 +312,7 @@ void register_builtin_forms()
     register_region_form();
     register_scol_form();
     register_script_form();
+    register_skill_form();
     register_sound_form();
     register_spell_form();
     register_texture_set_form();
