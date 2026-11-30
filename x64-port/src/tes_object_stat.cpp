@@ -15,6 +15,7 @@
 #include "tes_impact_data_set.hpp"
 #include "tes_land_texture.hpp"
 #include "tes_lev_creature.hpp"
+#include "tes_load_screen_type.hpp"
 #include "tes_lev_spell.hpp"
 #include "tes_message.hpp"
 #include "tes_music_type.hpp"
@@ -41,6 +42,8 @@
 #include "tes_quest.hpp"
 #include "tes_race.hpp"
 #include "tes_recipe.hpp"
+#include "tes_recipe_category.hpp"
+#include "tes_reputation.hpp"
 #include "tes_region.hpp"
 #include "tes_script_form.hpp"
 #include "tes_sound.hpp"
@@ -74,7 +77,9 @@
 #include "tes_object_tree.hpp"
 #include "tes_object_door.hpp"
 #include "tes_global.hpp"
+#include "tes_camera_path.hpp"
 #include "tes_camera_shot.hpp"
+#include "tes_debris.hpp"
 #include "tes_eyes.hpp"
 #include "tes_faction.hpp"
 #include "tes_furniture.hpp"
@@ -243,7 +248,9 @@ void register_builtin_forms()
     register_key_form();
     register_ligh_form();
     register_misc_form();
+    register_camera_path_form();
     register_camera_shot_form();
+    register_debris_form();
     register_eyes_form();
     register_faction_form();
     register_flor_form();
@@ -286,6 +293,7 @@ void register_builtin_forms()
     register_lvli_form();
     register_lvln_form();
     register_land_texture_form();
+    register_load_screen_type_form();
     register_lvlc_form();
     register_lvsp_form();
     register_message_form();
@@ -297,6 +305,8 @@ void register_builtin_forms()
     register_quest_form();
     register_race_form();
     register_recipe_form();
+    register_recipe_category_form();
+    register_reputation_form();
     register_proj_form();
     register_region_form();
     register_scol_form();

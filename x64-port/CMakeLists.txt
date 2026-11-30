@@ -41,6 +41,7 @@ target_sources(fnv64_core PRIVATE
     src/tes_acoustic_space.cpp
     src/tes_actor_value.cpp
     src/tes_climate.cpp
+    src/tes_debris.cpp
     src/tes_combat_style.cpp
     src/tes_constructible.cpp
     src/tes_default_objects.cpp
@@ -69,9 +70,11 @@ target_sources(fnv64_core PRIVATE
     src/tes_object_lvli.cpp
     src/tes_land_texture.cpp
     src/tes_lev_creature.cpp
+    src/tes_load_screen_type.cpp
     src/tes_lev_spell.cpp
     src/tes_object_lvln.cpp
     src/tes_object_npc.cpp
+    src/tes_camera_path.cpp
     src/tes_camera_shot.cpp
     src/tes_object_proj.cpp
     src/tes_object_scol.cpp
@@ -81,7 +84,9 @@ target_sources(fnv64_core PRIVATE
     src/tes_quest.cpp
     src/tes_race.cpp
     src/tes_recipe.cpp
+    src/tes_recipe_category.cpp
     src/tes_region.cpp
+    src/tes_reputation.cpp
     src/tes_script_form.cpp
     src/tes_sound.cpp
     src/tes_spell_item.cpp
@@ -121,6 +126,7 @@ if(FNV64_BUILD_TESTS)
         tests/test_save_change_writer.cpp
         tests/test_acoustic_space.cpp
         tests/test_tes_actor_value.cpp
+        tests/test_debris.cpp
         tests/test_tes_climate.cpp
         tests/test_tes_combat_style.cpp
         tests/test_tes_constructible.cpp
@@ -150,9 +156,11 @@ if(FNV64_BUILD_TESTS)
         tests/test_tes_object_lvli.cpp
         tests/test_tes_land_texture.cpp
         tests/test_tes_lev_creature.cpp
+        tests/test_tes_load_screen_type.cpp
         tests/test_tes_lev_spell.cpp
         tests/test_tes_object_lvln.cpp
         tests/test_tes_object_npc.cpp
+        tests/test_tes_camera_path.cpp
         tests/test_tes_camera_shot.cpp
         tests/test_tes_object_proj.cpp
         tests/test_tes_object_scol.cpp
@@ -162,6 +170,8 @@ if(FNV64_BUILD_TESTS)
         tests/test_tes_quest.cpp
         tests/test_tes_race.cpp
         tests/test_tes_recipe.cpp
+        tests/test_tes_recipe_category.cpp
+        tests/test_tes_reputation.cpp
         tests/test_tes_script_form.cpp
         tests/test_tes_sound.cpp
         tests/test_tes_spell_item.cpp
