@@ -47,7 +47,7 @@ if(FNV64_BUILD_TESTS)
         tests/test_form_store.cpp tests/test_path_util.cpp tests/test_point3.cpp tests/test_collision.cpp
         tests/test_bsa_hash.cpp tests/test_recursive_spin_lock.cpp tests/test_ni_ref_object.cpp
         tests/test_form_type.cpp tests/test_form_flags.cpp tests/test_save_form_type.cpp
-        tests/test_script_commands.cpp)
+        tests/test_script_commands.cpp tests/test_script_tables.cpp)
     target_include_directories(fnv64_x64_tests PRIVATE tests)
     target_link_libraries(fnv64_x64_tests PRIVATE fnv64_core)
     target_compile_features(fnv64_x64_tests PRIVATE cxx_std_17)
