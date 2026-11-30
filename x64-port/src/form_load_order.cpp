@@ -138,6 +138,50 @@ StatLoadStats load_order_stats(FormRegistry& registry, const std::vector<std::st
                 ++stats.reservedIds;
             const auto id = resolve_record_id(slot, masterSlots[slot], record.formId);
 
+            // ConstructObject consults the live table before LoadForm runs, so a deleted or partial record does not
+            // need a decodable payload.
+            const auto live = looks_up_existing_form(slot, id) ? registry.find(id) : nullptr;
+            if (live && (record.flags & (kFormDeletedFlag | kFormTemporaryFlag)) != 0)
+            {
+                if (live->form_type() != TESObjectSTAT::kFormType)
+                {
+                    ++stats.typeMismatches;
+                    continue;
+                }
+                const auto handle = registry.handle_of(id);
+                if (!handle)
+                {
+                    ++stats.failed;
+                    if (stats.firstError.empty())
+                        stats.firstError = "record lost its handle";
+                    continue;
+                }
+                if ((record.flags & kFormDeletedFlag) != 0)
+                {
+                    if (!registry.mark_deleted(*handle))
+                    {
+                        ++stats.failed;
+                        if (stats.firstError.empty())
+                            stats.firstError = "deletion mark refused";
+                        continue;
+                    }
+                    ++stats.deleted;
+                    continue;
+                }
+                // 0x4000 carries only a flag update: merge into the existing word, never clear or reload.
+                const bool wasMaster = (live->form_flags() & kFormMasterFlag) != 0;
+                const auto flags = loaded_form_flags(live->form_flags() | record.flags, wasMaster, fileIsMaster, true);
+                if (!registry.set_flags(*handle, flags))
+                {
+                    ++stats.failed;
+                    if (stats.firstError.empty())
+                        stats.firstError = "partial flag merge refused";
+                    continue;
+                }
+                ++stats.partial;
+                continue;
+            }
+
             const auto payload = read_plugin_record(pluginPaths[slot], record);
             if (!payload.error.empty())
             {
@@ -157,9 +201,7 @@ StatLoadStats load_order_stats(FormRegistry& registry, const std::vector<std::st
             const auto editorId = fields.editorId;
             StatJob job{std::move(fields)};
 
-            // TESDataHandler::ConstructObject (0x00467bd0) skips the live-form lookup for the first file unless the id
-            // is reserved: abNoExistingForms is true only for the first compiled file. Every later file always looks up.
-            const auto live = looks_up_existing_form(slot, id) ? registry.find(id) : nullptr;
+            // The live form (if any) was resolved above, before the payload read.
             if (live)
             {
                 // ConstructObject refuses a differing type before it touches the old object.

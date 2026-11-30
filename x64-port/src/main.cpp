@@ -994,7 +994,7 @@ int main(int argc, char** argv)
             return 1;
         }
         std::cout << "plugins: " << stats.plugins << ", STAT records: " << stats.records
-                  << ", created: " << stats.created << ", overrides: " << stats.overrides
+                  << ", created: " << stats.created << ", overrides: " << stats.overrides << ", deleted: " << stats.deleted << ", partial: " << stats.partial
                   << ", failed: " << stats.failed << ", type mismatches: " << stats.typeMismatches
                   << ", reserved ids: " << stats.reservedIds << '\n';
         if (!stats.firstError.empty())

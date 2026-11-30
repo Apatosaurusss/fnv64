@@ -29,6 +29,8 @@ struct StatLoadStats
     std::size_t records = 0;
     std::size_t created = 0;
     std::size_t overrides = 0;
+    std::size_t deleted = 0;
+    std::size_t partial = 0;
     std::size_t failed = 0;
     std::size_t typeMismatches = 0;
     std::size_t reservedIds = 0;
