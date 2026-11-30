@@ -226,6 +226,21 @@ instead of guessing fields or carrying the x86 0x30-byte layout. Ammo effect res
 the lookup boundary only; the engine's load-time master remap, warning behavior, effect ordering for calculations, and
 `ApplyAmmoEffects` remain open.
 
+## EYES: flag byte and inherited name/texture components
+
+`TESEyes::Load` (`0x005fc220`) and its constructor (`0x005fc050`) are in the single retail `/Od` recipe unit
+`src/fallout_shared/teseyes.cpp`. The x86 object is `0x34` bytes: its owned fields are inherited from `TESFullName` and
+`TESTexture`, plus one flag byte at `+0x30`; there is no EYES-owned OBND field. Its loader forwards OBND to the generic
+`TESForm::readOBNDSubRecord`, loads `FULL` and `ICON` through those components, and reads one byte for `DATA`. The x64
+reader stores the full name, icon path and flag byte independently of the old offsets, validates OBND's 12-byte wire
+size without pretending to model its generic handler, and leaves EDID with the form registry.
+
+Flag behavior follows `IsFlagSet`/`SetFlag`, `IsNotFlag2Set`/`SetMale`, and `IsFlag4Clear`/`SetFemale` at
+`0x005fc4d0`–`0x005fc5b0`: bit 0 is the generic flag, bit 1 clear means male allowed, and bit 2 clear means female
+allowed. The function map contains no alternate EYES loader body; `TESNPC::SwapEyes` is a separate reference-side
+consumer and does not duplicate this record implementation. This form port does not yet model generic OBND storage,
+save restoration, or NPC eye selection.
+
 ## GLOB: split source unit for constructor and loader
 
 `TESGlobal` type 6 is created by constructor `0x005a6320` in `src/fallout_shared/tesobjectstat.cpp`, while `Load` at
