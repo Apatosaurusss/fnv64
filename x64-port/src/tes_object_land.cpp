@@ -83,11 +83,10 @@ void LandFields::materialise_heights(float* out) const noexcept
 
 float LandFields::normal_at(std::size_t index, std::size_t component) const noexcept
 {
-    constexpr float kScale = 1.0f / 127.0f;
     const std::uint8_t* sample = vnml + index * 3;
-    float x = static_cast<float>(read_i8(sample)) * kScale;
-    float y = static_cast<float>(read_i8(sample + 1)) * kScale;
-    float z = static_cast<float>(read_i8(sample + 2)) * kScale;
+    float x = static_cast<float>(read_i8(sample)) / 127.0f;
+    float y = static_cast<float>(read_i8(sample + 1)) / 127.0f;
+    float z = static_cast<float>(read_i8(sample + 2)) / 127.0f;
     const float length = std::sqrt(x * x + y * y + z * z);
     if (length > 0.0f)
     {
@@ -100,8 +99,7 @@ float LandFields::normal_at(std::size_t index, std::size_t component) const noex
 
 float LandFields::colour_at(std::size_t index, std::size_t component) const noexcept
 {
-    constexpr float kScale = 1.0f / 255.0f;
-    return static_cast<float>(vclr[index * 3 + component]) * kScale;
+    return static_cast<float>(vclr[index * 3 + component]) / 255.0f;
 }
 
 void LandFields::materialise_normals(float (*out)[3]) const noexcept

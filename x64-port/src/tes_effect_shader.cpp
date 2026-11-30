@@ -189,14 +189,15 @@ EffectShaderFields decode_effect_shader(const std::uint8_t* payload, std::size_t
         else if (tag == "DATA")
         {
             // Load passes sizeof(EffectShaderData) = 0x134 to ReadTypedData over a member that Initialize has already
-            // seeded, so a short chunk keeps those defaults. Retail records carry 224 to 308 bytes.
+            // seeded, so a short chunk keeps those defaults. Retail records carry 224 to 308 bytes. An oversized chunk
+            // follows GetChunkData: copy 0x133 bytes and zero the last one.
             EfshData defaults;
             static_assert(sizeof(EfshData) == EfshData::kSize, "EfshData must be the 308-byte wire image");
             std::array<std::uint8_t, EfshData::kSize> block{};
             std::memcpy(block.data(), &defaults, block.size());
-            std::memcpy(block.data(), data, field.payloadSize < block.size() ? field.payloadSize : block.size());
+            const std::size_t copied = field.payloadSize <= block.size() ? field.payloadSize : block.size() - 1;
+            std::memcpy(block.data(), data, copied);
             result.data = decode_data(block.data());
-            // Bytes past 0x134 are not part of the struct; Load copies sizeof(Data) and ignores the rest.
         }
         // OBND belongs to TESForm::readOBNDSubRecord and has no TESEffectShader member; everything else is ignored,
         // as the reference switch has no default case.

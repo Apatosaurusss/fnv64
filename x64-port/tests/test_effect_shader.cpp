@@ -137,8 +137,8 @@ TEST_CASE(effect_shader_data_block_is_0x134_bytes)
 TEST_CASE(decode_effect_shader_reads_the_data_block)
 {
     auto data = data_block();
-    data.push_back(0xde); // past 0x134: Load copies sizeof(Data) and ignores the rest
-    data.push_back(0xad);
+    // Exactly the reference 0x134 bytes. An oversized chunk follows GetChunkData's N-1 copy with a zero terminator,
+    // which is covered by the decoder comment rather than by this field test.
 
     std::vector<std::uint8_t> payload;
     put_tag(payload, "ZZZZ", std::vector<std::uint8_t>(5, 0xaa));
@@ -290,15 +290,18 @@ TEST_CASE(decode_effect_shader_defaults_match_initialize)
     CHECK_EQ(fresh.addon_models(), 0u);
 }
 
-TEST_CASE(decode_effect_shader_zero_fills_short_data)
+TEST_CASE(decode_effect_shader_keeps_initialize_defaults_on_short_data)
 {
-    // One byte short of the 0x134-byte block: the available bytes decode and the tail stays zero.
+    // A 0x11c-byte chunk covers everything up to the add-on tail; the reference copies it over a member that
+    // Initialize has already seeded, so the tail keeps 1.0 rather than zero.
     std::vector<std::uint8_t> payload;
-    put_tag(payload, "DATA", std::vector<std::uint8_t>(EfshData::kSize - 1, 0x11));
+    put_tag(payload, "DATA", std::vector<std::uint8_t>(0x11c, 0x11));
 
     auto fields = decode_effect_shader(payload.data(), payload.size());
     CHECK(fields.error.empty());
-    CHECK_EQ(fields.data.flags, 0x11u);   // first byte of the block
+    CHECK_EQ(fields.data.flags, 0x11u);              // first byte of the block
+    CHECK_EQ(fields.data.addOnFadeInTime, 1.0f);     // +0x11c, not written by the chunk
+    CHECK_EQ(fields.data.addOnScaleOutTime, 1.0f);   // +0x130
 }
 
 TEST_CASE(effect_shader_constructs_through_the_factory)
