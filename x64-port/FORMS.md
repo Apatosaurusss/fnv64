@@ -241,6 +241,15 @@ allowed. The function map contains no alternate EYES loader body; `TESNPC::SwapE
 consumer and does not duplicate this record implementation. This form port does not yet model generic OBND storage,
 save restoration, or NPC eye selection.
 
+## VTYP: one-byte voice type data
+
+`BGSVoiceType::Load` (`0x005f01a0`) is in the sole retail `/Od` recipe unit `src/fallout_shared/bgsvoicetype.cpp`.
+The constructor body (`0x005effc0`) is recovered in `src/fallout_shared/bgslistform.cpp`; it sets type `0x5d` (93),
+matching factory case 93 and the VTYP fourcc. The loader handles EDID, generic OBND, and `DNAM` (byte), with unknown
+subrecords ignored. The hex switch value `0x4d414e44` decodes to `DNAM`; it is not `DATA`. The x64 reader preserves
+that wire byte and does not carry the x86 `VoiceTypeString` member's raw pointer. Voice-string runtime behavior, save
+restoration and menu/audio use remain open. No alternate VTYP loader unit is listed in the recipe.
+
 ## MICN: menu icon texture path
 
 `BGSMenuIcon::Load` (`0x00590350`) is in the sole retail `/Od` recipe unit
