@@ -1,6 +1,7 @@
 #include "tes_object_stat.hpp"
 #include "tes_object_acti.hpp"
 #include "tes_object_cont.hpp"
+#include "tes_object_door.hpp"
 #include "tes_object_ligh.hpp"
 #include "tes_object_misc.hpp"
 
@@ -58,7 +59,23 @@ TESObjectSTAT::TESObjectSTAT(StatFields fields)
     : model_(std::move(fields.model)), bounds_(fields.bounds),
       passThroughSoundIndex_(fields.passThroughSoundIndex), randomSound_(fields.randomSound)
 {
-    set_form_type(32);
+    set_form_type(kFormType);
+}
+
+void TESObjectSTAT::reset() noexcept
+{
+    model_.clear();
+    bounds_ = {};
+    passThroughSoundIndex_ = 0xff;
+    randomSound_ = 0;
+}
+
+void TESObjectSTAT::assign(const StatFields& fields)
+{
+    model_ = fields.model;
+    bounds_ = fields.bounds;
+    passThroughSoundIndex_ = fields.passThroughSoundIndex;
+    randomSound_ = fields.randomSound;
 }
 
 StatFields decode_stat(const std::uint8_t* payload, std::size_t size)
@@ -130,6 +147,7 @@ void register_builtin_forms()
     register_form_constructor(32, sizeof(TESObjectSTAT), &construct_stat_record);
     register_acti_form();
     register_cont_form();
+    register_door_form();
     register_ligh_form();
     register_misc_form();
 }

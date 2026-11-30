@@ -54,7 +54,7 @@ TESObjectACTI::TESObjectACTI(ActiFields fields)
       waterForm_(fields.waterForm), radioStation_(fields.radioStation),
       activationPrompt_(std::move(fields.activationPrompt))
 {
-    set_form_type(21);
+    set_form_type(kFormType);
 }
 
 ActiFields decode_acti(const std::uint8_t* payload, std::size_t size)

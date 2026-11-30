@@ -21,6 +21,7 @@
 #include "bsa_hash.hpp"
 #include "form_factory.hpp"
 #include "form_load.hpp"
+#include "form_load_order.hpp"
 #include "form_registry.hpp"
 #include "form_type.hpp"
 #include "load_order.hpp"
@@ -852,7 +853,7 @@ int main(int argc, char** argv)
             const bool hasModel = !fields.model.empty();
             StatJob job{std::move(fields)};
             const auto flags = loaded_form_flags(record.flags, false, fileIsMaster, true);
-            const auto handle = registry.create(record.formId, 32, flags, sizeof(TESObjectSTAT), make_stat, &job);
+            const auto handle = registry.create(record.formId, TESObjectSTAT::kFormType, flags, sizeof(TESObjectSTAT), make_stat, &job);
             if (handle == kInvalidHandle)
             {
                 ++failed;
@@ -903,6 +904,35 @@ int main(int argc, char** argv)
         std::cout << "destroyed " << destroyed << " forms, arena live bytes " << registry.arena().live_bytes()
                   << '\n';
         return destroyed == loaded && registry.arena().live_bytes() == 0 ? 0 : 1;
+    }
+
+    if (argc >= 3 && command == "--index-loaded-stats")
+    {
+        register_builtin_forms();
+        const std::vector<std::string> paths(argv + 2, argv + argc);
+        FormRegistry registry;
+        const auto stats = load_order_stats(registry, paths);
+        if (!stats.error.empty())
+        {
+            std::cerr << stats.error << '\n';
+            return 1;
+        }
+        std::cout << "plugins: " << stats.plugins << ", STAT records: " << stats.records
+                  << ", created: " << stats.created << ", overrides: " << stats.overrides
+                  << ", failed: " << stats.failed << ", type mismatches: " << stats.typeMismatches
+                  << ", reserved ids: " << stats.reservedIds << '\n';
+        if (!stats.firstError.empty())
+            std::cout << "first failure: " << stats.firstError << '\n';
+        std::cout << "live forms: " << registry.live_forms() << '\n';
+
+        std::size_t destroyed = 0;
+        for (const auto id : registry.ids())
+            if (registry.destroy_by_id(id))
+                ++destroyed;
+        registry.flush_deletions();
+        std::cout << "destroyed " << destroyed << " forms, arena live bytes " << registry.arena().live_bytes()
+                  << '\n';
+        return registry.live_forms() == 0 && registry.arena().live_bytes() == 0 ? 0 : 1;
     }
 
     if (argc == 4 && command == "--index-forms")
@@ -1528,6 +1558,7 @@ int main(int argc, char** argv)
                   << "       fnv64_x64 --index-loaded-forms <hex-form-id> <plugins-in-order...>\n"
                   << "       fnv64_x64 --index-stats <plugin.esm>\n"
                   << "       fnv64_x64 --index-forms <plugin.esm> <SIGNATURE>\n"
+                  << "       fnv64_x64 --index-loaded-stats <plugins-in-order...>\n"
                   << "       fnv64_x64 --inspect-bsa <archive.bsa>\n"
                   << "       fnv64_x64 --list-bsa <archive.bsa>\n"
                   << "       fnv64_x64 --check-bsa <archive.bsa>\n"

@@ -66,7 +66,8 @@ ContFields decode_cont(const std::uint8_t* payload, std::size_t size);
 class TESObjectCONT : public FormBase
 {
 public:
-    TESObjectCONT() noexcept { set_form_type(27); }
+    static constexpr std::uint8_t kFormType = 27;
+    TESObjectCONT() noexcept { set_form_type(kFormType); }
     explicit TESObjectCONT(ContFields fields);
     ~TESObjectCONT() override = default;
 

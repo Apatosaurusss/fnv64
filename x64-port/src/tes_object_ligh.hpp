@@ -61,7 +61,8 @@ LighFields decode_ligh(const std::uint8_t* payload, std::size_t size);
 class TESObjectLIGH : public FormBase
 {
 public:
-    TESObjectLIGH() noexcept { set_form_type(30); }
+    static constexpr std::uint8_t kFormType = 30;
+    TESObjectLIGH() noexcept { set_form_type(kFormType); }
     explicit TESObjectLIGH(LighFields fields);
     ~TESObjectLIGH() override = default;
 

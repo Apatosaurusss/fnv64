@@ -43,7 +43,8 @@ ActiFields decode_acti(const std::uint8_t* payload, std::size_t size);
 class TESObjectACTI : public FormBase
 {
 public:
-    TESObjectACTI() noexcept { set_form_type(21); }
+    static constexpr std::uint8_t kFormType = 21;
+    TESObjectACTI() noexcept { set_form_type(kFormType); }
     explicit TESObjectACTI(ActiFields fields);
     ~TESObjectACTI() override = default;
 

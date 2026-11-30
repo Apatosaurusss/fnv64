@@ -38,7 +38,8 @@ MiscFields decode_misc(const std::uint8_t* payload, std::size_t size);
 class TESObjectMISC : public FormBase
 {
 public:
-    TESObjectMISC() noexcept { set_form_type(31); }
+    static constexpr std::uint8_t kFormType = 31;
+    TESObjectMISC() noexcept { set_form_type(kFormType); }
     explicit TESObjectMISC(MiscFields fields);
     ~TESObjectMISC() override = default;
 

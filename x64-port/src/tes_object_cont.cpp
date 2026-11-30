@@ -49,7 +49,7 @@ TESObjectCONT::TESObjectCONT(ContFields fields)
       sound_(fields.sound), script_(fields.script), impactDataSet_(fields.impactDataSet),
       voiceType_(fields.voiceType), items_(std::move(fields.items))
 {
-    set_form_type(27);
+    set_form_type(kFormType);
 }
 
 ContFields decode_cont(const std::uint8_t* payload, std::size_t size)

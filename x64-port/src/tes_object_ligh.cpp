@@ -50,7 +50,7 @@ TESObjectLIGH::TESObjectLIGH(LighFields fields)
       flags_(fields.flags), falloffExponent_(fields.falloffExponent), fade_(fields.fade),
       sound_(fields.sound), value_(fields.value)
 {
-    set_form_type(30);
+    set_form_type(kFormType);
 }
 
 LighFields decode_ligh(const std::uint8_t* payload, std::size_t size)

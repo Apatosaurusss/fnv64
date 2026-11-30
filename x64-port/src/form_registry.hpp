@@ -22,8 +22,9 @@
 // type-specific, so the caller supplies them.
 struct FormOverride
 {
-    void (*clear)(FormBase* form) noexcept;
-    void (*reload)(FormBase* form, void* user) noexcept;
+    // Not noexcept: a reload copies the record's strings, which can allocate.
+    void (*clear)(FormBase* form);
+    void (*reload)(FormBase* form, void* user);
 };
 
 class FormRegistry
@@ -52,6 +53,13 @@ public:
 
     FormBase* get(FormHandle handle) const;
     FormBase* find(FormId id) const;
+    // Resolve a serialized 32-bit FormID to a live object without treating the ID as an address.
+    template <class T>
+    T* find_as(FormId id) const noexcept
+    {
+        auto* form = find(id);
+        return form && form->form_type() == T::kFormType ? static_cast<T*>(form) : nullptr;
+    }
     std::optional<FormHandle> handle_of(FormId id) const;
 
     // TESForm::SetFormID on a live form: the object and the index move together.

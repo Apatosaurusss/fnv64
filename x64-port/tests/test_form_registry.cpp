@@ -8,6 +8,7 @@ namespace
 {
 struct TestForm : FormBase
 {
+    static constexpr std::uint8_t kFormType = 6;
     explicit TestForm(int initial) : value(initial) { ++constructed; }
     ~TestForm() override { ++destroyed; }
 
@@ -16,6 +17,11 @@ struct TestForm : FormBase
     static int destroyed;
     static int cleared;
     static int reloaded;
+};
+
+struct OtherTestForm : FormBase
+{
+    static constexpr std::uint8_t kFormType = 24;
 };
 
 int TestForm::constructed = 0;
@@ -94,6 +100,23 @@ TEST_CASE(form_registry_create_and_destroy_follow_the_engine_sequence)
     CHECK_EQ(registry.arena().live_forms(), 0u);
     CHECK_EQ(registry.arena().live_bytes(), 0u);
     CHECK_EQ(registry.destroy(handle), false);          // a stale handle destroys nothing
+}
+
+TEST_CASE(form_registry_resolves_serialized_form_ids_to_checked_native_objects)
+{
+    PooledAllocator allocator;
+    FormRegistry registry(allocator);
+    reset_counters();
+
+    constexpr FormId pluginId = 0x02000123u;
+    int seed = 42;
+    const auto handle = registry.create(pluginId, 6, 0, sizeof(TestForm), &make_test_form, &seed);
+    CHECK(handle != kInvalidHandle);
+    CHECK_EQ(registry.find_as<TestForm>(pluginId), registry.find(pluginId));
+    CHECK(registry.find_as<OtherTestForm>(pluginId) == nullptr);
+    CHECK(registry.find_as<TestForm>(0x02000124u) == nullptr);
+    CHECK(registry.destroy(handle));
+    CHECK(registry.find_as<TestForm>(pluginId) == nullptr);
 }
 
 TEST_CASE(form_registry_refuses_to_create_a_second_form_with_a_live_id)

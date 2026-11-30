@@ -54,7 +54,7 @@ TESObjectMISC::TESObjectMISC(MiscFields fields)
       fullName_(std::move(fields.fullName)), value_(fields.value), weight_(fields.weight),
       loopingSound_(fields.loopingSound), pickupSound_(fields.pickupSound), putdownSound_(fields.putdownSound)
 {
-    set_form_type(31);
+    set_form_type(kFormType);
 }
 
 MiscFields decode_misc(const std::uint8_t* payload, std::size_t size)
