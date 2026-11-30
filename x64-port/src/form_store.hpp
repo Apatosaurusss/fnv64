@@ -50,6 +50,11 @@ public:
     // formType is the record-type index from form_type.hpp; it travels with the entry because the engine stores the
     // type in the object itself and every loader dispatches on it.
     FormHandle add(FormId id, std::uint8_t formType, void* form);
+    // flags is the iFormFlags word (form_flags.hpp). A replacement carries its own flags, so add() resets them.
+    FormHandle add(FormId id, std::uint8_t formType, std::uint32_t flags, void* form);
+    std::uint32_t flags_of(FormHandle handle) const;
+    // Mutates the stored word only; it does not validate against form_flags::Flag.
+    bool set_flags(FormHandle handle, std::uint32_t flags);
     bool remove(FormHandle handle);
     // Re-keys a live entry, as TESForm::SetFormID does: the old key is removed and the new one inserted. An id already
     // held by another entry displaces it - the engine's SetAt overwrites the key, leaving that form alive but
@@ -66,6 +71,7 @@ private:
     struct Slot
     {
         FormId id = 0;
+        std::uint32_t flags = 0;
         std::uint8_t formType = 0;
         std::uint8_t generation = 1;
         void* form = nullptr;
