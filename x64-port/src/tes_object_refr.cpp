@@ -176,8 +176,11 @@ void TESObjectREFR::assign(const RefrFields& fields)
 FormBase* construct_refr_record(void* memory, const void* record, std::size_t recordBytes)
 {
     auto fields = decode_refr(static_cast<const std::uint8_t*>(record), recordBytes);
-    // Load returns base != 0: a reference with no resolvable NAME is dropped.
-    if (!fields.error.empty() || fields.base == 0)
+    // Load returns base != 0 for a normal reference. A zero-length record is a deleted tombstone: the engine registers
+    // the id with no base and no cell membership, so it must construct here rather than be rejected.
+    if (!fields.error.empty())
+        return nullptr;
+    if (fields.base == 0 && recordBytes != 0)
         return nullptr;
     return new (memory) TESObjectREFR(std::move(fields));
 }
