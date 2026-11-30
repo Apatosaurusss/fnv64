@@ -38,6 +38,7 @@ fnv64_warnings(fnv64_core)
 # The ported record readers, kept out of the main list so it stays readable.
 target_sources(fnv64_core PRIVATE
     src/save_change_writer.cpp
+    src/tes_acoustic_space.cpp
     src/tes_actor_value.cpp
     src/tes_climate.cpp
     src/tes_combat_style.cpp
@@ -66,6 +67,7 @@ target_sources(fnv64_core PRIVATE
     src/tes_object_ingr.cpp
     src/tes_object_lgtm.cpp
     src/tes_object_lvli.cpp
+    src/tes_land_texture.cpp
     src/tes_lev_creature.cpp
     src/tes_lev_spell.cpp
     src/tes_object_lvln.cpp
@@ -82,6 +84,7 @@ target_sources(fnv64_core PRIVATE
     src/tes_sound.cpp
     src/tes_spell_item.cpp
     src/tes_texture_set.cpp
+    src/tes_talking_activator.cpp
     src/tes_topic.cpp
     src/tes_water_form.cpp
     src/tes_weather.cpp
@@ -114,6 +117,7 @@ if(FNV64_BUILD_TESTS)
     target_sources(fnv64_x64_tests PRIVATE
         tests/test_region.cpp
         tests/test_save_change_writer.cpp
+        tests/test_acoustic_space.cpp
         tests/test_tes_actor_value.cpp
         tests/test_tes_climate.cpp
         tests/test_tes_combat_style.cpp
@@ -142,6 +146,7 @@ if(FNV64_BUILD_TESTS)
         tests/test_tes_object_ingr.cpp
         tests/test_tes_object_lgtm.cpp
         tests/test_tes_object_lvli.cpp
+        tests/test_tes_land_texture.cpp
         tests/test_tes_lev_creature.cpp
         tests/test_tes_lev_spell.cpp
         tests/test_tes_object_lvln.cpp
@@ -157,6 +162,7 @@ if(FNV64_BUILD_TESTS)
         tests/test_tes_sound.cpp
         tests/test_tes_spell_item.cpp
         tests/test_tes_texture_set.cpp
+        tests/test_talking_activator.cpp
         tests/test_tes_topic.cpp
         tests/test_tes_water_form.cpp
         tests/test_tes_weather.cpp

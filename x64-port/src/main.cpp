@@ -904,7 +904,7 @@ int main(int argc, char** argv)
         registry.flush_deletions();
         std::cout << "destroyed " << destroyed << " forms, arena live bytes " << registry.arena().live_bytes()
                   << '\n';
-        return destroyed == loaded && registry.arena().live_bytes() == 0 ? 0 : 1;
+        return failed == 0 && destroyed == loaded && registry.arena().live_bytes() == 0 ? 0 : 1;
     }
 
     if (argc == 3 && command == "--check-ported-forms")
@@ -1008,7 +1008,10 @@ int main(int argc, char** argv)
         registry.flush_deletions();
         std::cout << "destroyed " << destroyed << " forms, arena live bytes " << registry.arena().live_bytes()
                   << '\n';
-        return registry.live_forms() == 0 && registry.arena().live_bytes() == 0 ? 0 : 1;
+        return stats.failed == 0 && stats.typeMismatches == 0 && registry.live_forms() == 0 &&
+                       registry.arena().live_bytes() == 0
+                   ? 0
+                   : 1;
     }
 
     if (argc == 4 && command == "--index-forms")
@@ -1070,13 +1073,6 @@ int main(int argc, char** argv)
             if (registry.find(record.formId))
             {
                 ++duplicates;
-                ++failed;
-                if (firstError.empty())
-                {
-                    char reason[96];
-                    std::snprintf(reason, sizeof(reason), "duplicate live FormID 0x%08x", record.formId);
-                    firstError = reason;
-                }
                 continue;
             }
             FormJob job{payload.bytes.data(), payload.bytes.size(), construct};
@@ -1117,7 +1113,7 @@ int main(int argc, char** argv)
         registry.flush_deletions();
         std::cout << "destroyed " << destroyed << " forms, arena live bytes " << registry.arena().live_bytes()
                   << '\n';
-        return destroyed == loaded && registry.arena().live_bytes() == 0 ? 0 : 1;
+        return failed == 0 && destroyed == loaded && registry.arena().live_bytes() == 0 ? 0 : 1;
     }
 
     if (argc >= 4 && command == "--find-loaded-form")

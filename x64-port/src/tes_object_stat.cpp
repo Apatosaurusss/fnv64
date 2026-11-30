@@ -1,4 +1,5 @@
 #include "tes_object_stat.hpp"
+#include "tes_acoustic_space.hpp"
 #include "tes_actor_value.hpp"
 #include "tes_climate.hpp"
 #include "tes_combat_style.hpp"
@@ -12,6 +13,7 @@
 #include "tes_image_space.hpp"
 #include "tes_impact_data.hpp"
 #include "tes_impact_data_set.hpp"
+#include "tes_land_texture.hpp"
 #include "tes_lev_creature.hpp"
 #include "tes_lev_spell.hpp"
 #include "tes_message.hpp"
@@ -43,6 +45,7 @@
 #include "tes_sound.hpp"
 #include "tes_spell_item.hpp"
 #include "tes_texture_set.hpp"
+#include "tes_talking_activator.hpp"
 #include "tes_topic.hpp"
 #include "tes_water_form.hpp"
 #include "tes_weather.hpp"
@@ -250,6 +253,7 @@ void register_builtin_forms()
     register_menu_icon_form();
     register_voice_type_form();
     register_class_form();
+    register_acoustic_space_form();
     register_actor_value_form();
     register_alch_form();
     register_arma_form();
@@ -276,6 +280,7 @@ void register_builtin_forms()
     register_lgtm_form();
     register_lvli_form();
     register_lvln_form();
+    register_land_texture_form();
     register_lvlc_form();
     register_lvsp_form();
     register_message_form();
@@ -293,6 +298,7 @@ void register_builtin_forms()
     register_sound_form();
     register_spell_form();
     register_texture_set_form();
+    register_talking_activator_form();
     register_topic_form();
     register_water_form();
     register_weap_form();
