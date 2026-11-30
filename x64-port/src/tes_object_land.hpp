@@ -63,17 +63,34 @@ struct LandFields
     static constexpr std::size_t kNormalBytes = kVertexCount * 3;        // 3267
     static constexpr std::size_t kColourBytes = kVertexCount * 3;        // 3267
     static constexpr std::size_t kTextureBytes = 8;
+    static constexpr std::size_t kQuadrantSide = 17;
 
     std::uint32_t flags = 0;                    // DATA
-    float heights[kVertexCount]{};              // VHGT, reference-centred game units
     float heightOffset = 0.0f;                  // (min + max) / 2 subtracted from every height
-    float normals[kVertexCount][3]{};           // VNML
-    float colours[kVertexCount][3]{};           // VCLR
+    // The reference decodes VHGT/VNML/VCLR into 4x17x17 quadrants and frees the record buffer. The port keeps the
+    // original blocks instead: same information, 7.6 KiB per form rather than 30.6 KiB, decoded on demand.
+    std::uint8_t vhgt[kVhgtSize]{};             // float base, 1089 signed deltas, 3 pad
+    std::uint8_t vnml[kNormalBytes]{};          // 1089 signed xyz triples
+    std::uint8_t vclr[kColourBytes]{};          // 1089 rgb triples
     std::vector<LandBaseTexture> baseTextures;          // BTXT
     std::vector<LandAdditionalTexture> additionalTextures;   // ATXT
     std::vector<LandVertexTexture> vertexTextures;           // VTXT
     std::string error;
+
+    float height_at(std::size_t index) const noexcept;
+    float height_at(std::size_t row, std::size_t column) const noexcept
+    {
+        return height_at(row * kGridSize + column);
+    }
+    float normal_at(std::size_t index, std::size_t component) const noexcept;
+    float colour_at(std::size_t index, std::size_t component) const noexcept;
+    void materialise_heights(float* out) const noexcept;
+    void materialise_normals(float (*out)[3]) const noexcept;
+    void materialise_colours(float (*out)[3]) const noexcept;
+    void quadrant_heights(std::uint8_t quadrant, float (&out)[kQuadrantSide][kQuadrantSide]) const noexcept;
 };
+
+static_assert(sizeof(LandFields) <= 8192, "LandFields must stay under 8 KiB");
 
 LandFields decode_land(const std::uint8_t* payload, std::size_t size);
 
@@ -90,15 +107,33 @@ public:
     bool has_colours() const noexcept { return (fields_.flags & 0x02u) != 0; }
     bool has_textures() const noexcept { return (fields_.flags & 0x04u) != 0; }
 
-    // heights[i] is relative to height_offset(); this adds the offset back.
-    const float* heights() const noexcept { return fields_.heights; }
+    // Heights are decoded on demand; materialise_* rebuilds the full 33x33 grids for callers that need them.
+    float height_at(std::size_t index) const noexcept { return fields_.height_at(index); }
+    float height_at(std::size_t row, std::size_t column) const noexcept
+    {
+        return fields_.height_at(row, column);
+    }
     float height_offset() const noexcept { return fields_.heightOffset; }
     float absolute_height(std::size_t index) const noexcept
     {
-        return fields_.heights[index] + fields_.heightOffset;
+        return fields_.height_at(index) + fields_.heightOffset;
     }
-    const float (*normals() const noexcept)[3] { return fields_.normals; }
-    const float (*colours() const noexcept)[3] { return fields_.colours; }
+    float normal_at(std::size_t index, std::size_t component) const noexcept
+    {
+        return fields_.normal_at(index, component);
+    }
+    float colour_at(std::size_t index, std::size_t component) const noexcept
+    {
+        return fields_.colour_at(index, component);
+    }
+    void materialise_heights(float* out) const noexcept { fields_.materialise_heights(out); }
+    void materialise_normals(float (*out)[3]) const noexcept { fields_.materialise_normals(out); }
+    void materialise_colours(float (*out)[3]) const noexcept { fields_.materialise_colours(out); }
+    void quadrant_heights(std::uint8_t quadrant, float (&out)[LandFields::kQuadrantSide][LandFields::kQuadrantSide])
+        const noexcept
+    {
+        fields_.quadrant_heights(quadrant, out);
+    }
 
     const std::vector<LandBaseTexture>& base_textures() const noexcept { return fields_.baseTextures; }
     const std::vector<LandAdditionalTexture>& additional_textures() const noexcept

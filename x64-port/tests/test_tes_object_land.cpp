@@ -74,16 +74,16 @@ TEST_CASE(decode_land_reconstructs_vhgt_rows)
 
     // z = trunc(h) << 3 over the whole grid: 0, 32 and -16. The extents midpoint is 8.
     CHECK_EQ(fields.heightOffset, 8.0f);
-    CHECK_EQ(fields.heights[0], -8.0f);       // 0 * 8 - 8
-    CHECK_EQ(fields.heights[1], 24.0f);       // 4 * 8 - 8
-    CHECK_EQ(fields.heights[32], 24.0f);
-    CHECK_EQ(fields.heights[33], -24.0f);     // -2 * 8 - 8
-    CHECK_EQ(fields.heights[34], -24.0f);
-    CHECK_EQ(fields.heights[66], -24.0f);
+    CHECK_EQ(fields.height_at(0), -8.0f);       // 0 * 8 - 8
+    CHECK_EQ(fields.height_at(1), 24.0f);       // 4 * 8 - 8
+    CHECK_EQ(fields.height_at(32), 24.0f);
+    CHECK_EQ(fields.height_at(33), -24.0f);     // -2 * 8 - 8
+    CHECK_EQ(fields.height_at(34), -24.0f);
+    CHECK_EQ(fields.height_at(66), -24.0f);
 
     // Adding the offset back gives the absolute game-unit height.
-    CHECK_EQ(fields.heights[0] + fields.heightOffset, 0.0f);
-    CHECK_EQ(fields.heights[1] + fields.heightOffset, 32.0f);
+    CHECK_EQ(fields.height_at(0) + fields.heightOffset, 0.0f);
+    CHECK_EQ(fields.height_at(1) + fields.heightOffset, 32.0f);
 }
 
 TEST_CASE(decode_land_scales_normals_and_colours)
@@ -107,15 +107,15 @@ TEST_CASE(decode_land_scales_normals_and_colours)
     CHECK(fields.error.empty());
     CHECK_EQ(fields.flags, 3u);
 
-    CHECK(approx(fields.normals[0][0], 0.0f));
-    CHECK(approx(fields.normals[0][2], 1.0f));
-    CHECK(approx(fields.normals[1][0], 1.0f));
-    CHECK(approx(fields.normals[2][1], 0.70710678f));
-    CHECK(approx(fields.normals[2][2], 0.70710678f));
+    CHECK(approx(fields.normal_at(0, 0), 0.0f));
+    CHECK(approx(fields.normal_at(0, 2), 1.0f));
+    CHECK(approx(fields.normal_at(1, 0), 1.0f));
+    CHECK(approx(fields.normal_at(2, 1), 0.70710678f));
+    CHECK(approx(fields.normal_at(2, 2), 0.70710678f));
 
-    CHECK(approx(fields.colours[0][0], 1.0f));
-    CHECK(approx(fields.colours[0][1], 128.0f / 255.0f));
-    CHECK(approx(fields.colours[0][2], 0.0f));
+    CHECK(approx(fields.colour_at(0, 0), 1.0f));
+    CHECK(approx(fields.colour_at(0, 1), 128.0f / 255.0f));
+    CHECK(approx(fields.colour_at(0, 2), 0.0f));
 }
 
 TEST_CASE(decode_land_reads_data_flags)
@@ -203,8 +203,8 @@ TEST_CASE(land_constructs_through_the_object_dispatch)
     auto* land = static_cast<TESObjectLAND*>(form);
     CHECK_EQ(land->flags(), 1u);
     CHECK(land->has_heights());
-    CHECK_EQ(land->heights()[0], -8.0f);
-    CHECK_EQ(land->heights()[1], 24.0f);
+    CHECK_EQ(land->height_at(0), -8.0f);
+    CHECK_EQ(land->height_at(1), 24.0f);
     CHECK_EQ(land->absolute_height(1), 32.0f);
     land->~TESObjectLAND();
 }

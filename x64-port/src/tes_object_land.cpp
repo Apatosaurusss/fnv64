@@ -39,69 +39,94 @@ int read_i8(const std::uint8_t* data) noexcept
 
 // VHGT: a float base then 33x33 signed deltas. Each row's running sum starts from that row's first
 // sample; the reference rewrites fRowStart after index i with afHeights[i - 32].
-void decode_heights(const std::uint8_t* data, LandFields& result)
+inline float to_units(float height) noexcept
 {
-    float rowStart = read_f32(data);
-    for (std::size_t i = 0; i < LandFields::kVertexCount; ++i)
-    {
-        const float height = rowStart + static_cast<float>(read_i8(data + 4 + i));
-        result.heights[i] = height;
-        rowStart = ((i + 1) % LandFields::kGridSize == 0)
-                       ? result.heights[i + 1 - LandFields::kGridSize]
-                       : height;
-    }
-
-    // z = trunc(h) << 3, then subtract (min + max) / 2. The extents are taken before centring.
-    float minimum = std::numeric_limits<float>::max();
-    float maximum = std::numeric_limits<float>::lowest();
-    for (std::size_t i = 0; i < LandFields::kVertexCount; ++i)
-    {
-        const auto truncated = static_cast<std::int32_t>(std::trunc(result.heights[i]));
-        const float z = static_cast<float>(static_cast<std::int64_t>(truncated) * 8);
-        result.heights[i] = z;
-        if (z < minimum)
-            minimum = z;
-        else if (z > maximum)
-            maximum = z;
-    }
-
-    result.heightOffset = (minimum + maximum) * 0.5f;
-    for (float& height : result.heights)
-        height -= result.heightOffset;
+    const auto truncated = static_cast<std::int32_t>(std::trunc(height));
+    return static_cast<float>(static_cast<std::int64_t>(truncated) * 8);
 }
 
-void decode_normals(const std::uint8_t* data, LandFields& result)
+// The same arithmetic order as the reference decode, so lazy heights are bit-identical.
+template <class Emit>
+void walk_heights(const std::uint8_t* raw, Emit&& emit)
 {
-    constexpr float kScale = 1.0f / 127.0f;
+    float rowStart = read_f32(raw);
+    float rowFirst = 0.0f;
     for (std::size_t i = 0; i < LandFields::kVertexCount; ++i)
     {
-        float x = static_cast<float>(read_i8(data + i * 3)) * kScale;
-        float y = static_cast<float>(read_i8(data + i * 3 + 1)) * kScale;
-        float z = static_cast<float>(read_i8(data + i * 3 + 2)) * kScale;
-        const float length = std::sqrt(x * x + y * y + z * z);
-        if (length > 0.0f)
-        {
-            x /= length;
-            y /= length;
-            z /= length;
-        }
-        result.normals[i][0] = x;
-        result.normals[i][1] = y;
-        result.normals[i][2] = z;
-    }
-}
-
-void decode_colours(const std::uint8_t* data, LandFields& result)
-{
-    constexpr float kScale = 1.0f / 255.0f;
-    for (std::size_t i = 0; i < LandFields::kVertexCount; ++i)
-    {
-        result.colours[i][0] = static_cast<float>(data[i * 3]) * kScale;
-        result.colours[i][1] = static_cast<float>(data[i * 3 + 1]) * kScale;
-        result.colours[i][2] = static_cast<float>(data[i * 3 + 2]) * kScale;
+        const float height = rowStart + static_cast<float>(read_i8(raw + 4 + i));
+        if (i % LandFields::kGridSize == 0)
+            rowFirst = height;
+        emit(i, height);
+        rowStart = ((i + 1) % LandFields::kGridSize == 0) ? rowFirst : height;
     }
 }
 } // namespace
+
+float LandFields::height_at(std::size_t index) const noexcept
+{
+    const std::size_t row = index / kGridSize;
+    const std::size_t column = index % kGridSize;
+    float height = read_f32(vhgt);
+    for (std::size_t k = 0; k <= row; ++k)
+        height += static_cast<float>(read_i8(vhgt + 4 + k * kGridSize));
+    for (std::size_t k = 1; k <= column; ++k)
+        height += static_cast<float>(read_i8(vhgt + 4 + row * kGridSize + k));
+    return to_units(height) - heightOffset;
+}
+
+void LandFields::materialise_heights(float* out) const noexcept
+{
+    walk_heights(vhgt, [this, out](std::size_t index, float height) {
+        out[index] = to_units(height) - heightOffset;
+    });
+}
+
+float LandFields::normal_at(std::size_t index, std::size_t component) const noexcept
+{
+    constexpr float kScale = 1.0f / 127.0f;
+    const std::uint8_t* sample = vnml + index * 3;
+    float x = static_cast<float>(read_i8(sample)) * kScale;
+    float y = static_cast<float>(read_i8(sample + 1)) * kScale;
+    float z = static_cast<float>(read_i8(sample + 2)) * kScale;
+    const float length = std::sqrt(x * x + y * y + z * z);
+    if (length > 0.0f)
+    {
+        x /= length;
+        y /= length;
+        z /= length;
+    }
+    return component == 0 ? x : component == 1 ? y : z;
+}
+
+float LandFields::colour_at(std::size_t index, std::size_t component) const noexcept
+{
+    constexpr float kScale = 1.0f / 255.0f;
+    return static_cast<float>(vclr[index * 3 + component]) * kScale;
+}
+
+void LandFields::materialise_normals(float (*out)[3]) const noexcept
+{
+    for (std::size_t i = 0; i < kVertexCount; ++i)
+        for (std::size_t c = 0; c < 3; ++c)
+            out[i][c] = normal_at(i, c);
+}
+
+void LandFields::materialise_colours(float (*out)[3]) const noexcept
+{
+    for (std::size_t i = 0; i < kVertexCount; ++i)
+        for (std::size_t c = 0; c < 3; ++c)
+            out[i][c] = colour_at(i, c);
+}
+
+void LandFields::quadrant_heights(std::uint8_t quadrant,
+                                  float (&out)[kQuadrantSide][kQuadrantSide]) const noexcept
+{
+    const std::size_t firstRow = (quadrant & 2u) ? 16u : 0u;
+    const std::size_t firstColumn = (quadrant & 1u) ? 16u : 0u;
+    for (std::size_t row = 0; row < kQuadrantSide; ++row)
+        for (std::size_t column = 0; column < kQuadrantSide; ++column)
+            out[row][column] = height_at(firstRow + row, firstColumn + column);
+}
 
 LandFields decode_land(const std::uint8_t* payload, std::size_t size)
 {
@@ -146,7 +171,18 @@ LandFields decode_land(const std::uint8_t* payload, std::size_t size)
                 result.error = "LAND VHGT is shorter than 1096 bytes";
                 return result;
             }
-            decode_heights(data, result);
+            std::memcpy(result.vhgt, data, LandFields::kVhgtSize);
+            // Extents come from the pre-centred values, with the reference's if/else-if order.
+            float minimum = std::numeric_limits<float>::max();
+            float maximum = std::numeric_limits<float>::lowest();
+            walk_heights(result.vhgt, [&](std::size_t, float height) {
+                const float z = to_units(height);
+                if (z < minimum)
+                    minimum = z;
+                else if (z > maximum)
+                    maximum = z;
+            });
+            result.heightOffset = (minimum + maximum) * 0.5f;
         }
         else if (tag == "VNML")
         {
@@ -157,7 +193,7 @@ LandFields decode_land(const std::uint8_t* payload, std::size_t size)
                 result.error = "LAND VNML is shorter than 3267 bytes";
                 return result;
             }
-            decode_normals(data, result);
+            std::memcpy(result.vnml, data, LandFields::kNormalBytes);
         }
         else if (tag == "VCLR")
         {
@@ -168,7 +204,7 @@ LandFields decode_land(const std::uint8_t* payload, std::size_t size)
                 result.error = "LAND VCLR is shorter than 3267 bytes";
                 return result;
             }
-            decode_colours(data, result);
+            std::memcpy(result.vclr, data, LandFields::kColourBytes);
         }
         else if (tag == "BTXT")
         {
@@ -245,20 +281,9 @@ void TESObjectLAND::reset() noexcept
 {
     fields_.flags = 0;
     fields_.heightOffset = 0.0f;
-    for (float& height : fields_.heights)
-        height = 0.0f;
-    for (auto& normal : fields_.normals)
-    {
-        normal[0] = 0.0f;
-        normal[1] = 0.0f;
-        normal[2] = 0.0f;
-    }
-    for (auto& colour : fields_.colours)
-    {
-        colour[0] = 0.0f;
-        colour[1] = 0.0f;
-        colour[2] = 0.0f;
-    }
+    std::memset(fields_.vhgt, 0, sizeof(fields_.vhgt));
+    std::memset(fields_.vnml, 0, sizeof(fields_.vnml));
+    std::memset(fields_.vclr, 0, sizeof(fields_.vclr));
     fields_.baseTextures.clear();
     fields_.additionalTextures.clear();
     fields_.vertexTextures.clear();

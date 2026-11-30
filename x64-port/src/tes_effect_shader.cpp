@@ -188,9 +188,12 @@ EffectShaderFields decode_effect_shader(const std::uint8_t* payload, std::size_t
         }
         else if (tag == "DATA")
         {
-            // Load passes sizeof(EffectShaderData) = 0x134 to ReadTypedData, which copies min(chunk, size) into the
-            // pre-initialized struct. Retail records carry a 224-byte DATA, so the tail zero-fills rather than fails.
+            // Load passes sizeof(EffectShaderData) = 0x134 to ReadTypedData over a member that Initialize has already
+            // seeded, so a short chunk keeps those defaults. Retail records carry 224 to 308 bytes.
+            EfshData defaults;
+            static_assert(sizeof(EfshData) == EfshData::kSize, "EfshData must be the 308-byte wire image");
             std::array<std::uint8_t, EfshData::kSize> block{};
+            std::memcpy(block.data(), &defaults, block.size());
             std::memcpy(block.data(), data, field.payloadSize < block.size() ? field.payloadSize : block.size());
             result.data = decode_data(block.data());
             // Bytes past 0x134 are not part of the struct; Load copies sizeof(Data) and ignores the rest.
