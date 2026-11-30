@@ -79,28 +79,33 @@ bool append_change(std::vector<std::uint8_t>& out, std::uint32_t tableIndex, std
 bool write_base_object_change(std::vector<std::uint8_t>& out, std::uint32_t tableIndex, std::uint32_t changeFlags,
                               std::uint32_t formFlags, std::uint32_t value, std::uint8_t saveTypeIndex)
 {
+    // Only the bits this writer emits may appear in the header: a phantom 0x4 on MISC would tell a reader to expect a
+    // name field that was never written.
     const std::uint32_t applicable = kChangeFormFlags | kChangeValue;
-    if ((changeFlags & applicable) == 0)
+    const std::uint32_t flags = changeFlags & applicable;
+    if (flags == 0)
         return false;
 
     std::vector<std::uint8_t> payload;
-    if (changeFlags & kChangeFormFlags)
+    if (flags & kChangeFormFlags)
         append_field(formFlags, payload);
-    if (changeFlags & kChangeValue)
+    if (flags & kChangeValue)
         append_field(value, payload);
-    return append_change(out, tableIndex, changeFlags, saveTypeIndex, payload);
+    return append_change(out, tableIndex, flags, saveTypeIndex, payload);
 }
 } // namespace
 
 bool write_stat_change(std::vector<std::uint8_t>& out, std::uint32_t tableIndex, std::uint32_t changeFlags,
                        std::uint32_t formFlags)
 {
-    if ((changeFlags & kChangeFormFlags) == 0)
+    // STAT has no value component: only flag 0x1 is meaningful, and anything else must not reach the header.
+    const std::uint32_t flags = changeFlags & kChangeFormFlags;
+    if (flags == 0)
         return false;
 
     std::vector<std::uint8_t> payload;
     append_field(formFlags, payload);
-    return append_change(out, tableIndex, changeFlags, kStatSaveType, payload);
+    return append_change(out, tableIndex, flags, kStatSaveType, payload);
 }
 
 bool write_misc_change(std::vector<std::uint8_t>& out, std::uint32_t tableIndex, std::uint32_t changeFlags,
@@ -119,15 +124,16 @@ bool write_acti_change(std::vector<std::uint8_t>& out, std::uint32_t tableIndex,
                        std::uint32_t formFlags, std::string_view fullName)
 {
     const std::uint32_t applicable = kChangeFormFlags | kChangeFullName;
-    if ((changeFlags & applicable) == 0)
+    const std::uint32_t flags = changeFlags & applicable;
+    if (flags == 0)
         return false;
     if (fullName.size() > 0xffffu)
         return false;
 
     std::vector<std::uint8_t> payload;
-    if (changeFlags & kChangeFormFlags)
+    if (flags & kChangeFormFlags)
         append_field(formFlags, payload);
-    if (changeFlags & kChangeFullName)
+    if (flags & kChangeFullName)
         append_name(fullName, payload);
-    return append_change(out, tableIndex, changeFlags, kActiSaveType, payload);
+    return append_change(out, tableIndex, flags, kActiSaveType, payload);
 }

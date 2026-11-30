@@ -124,3 +124,33 @@ TEST_CASE(save_change_omits_records_without_applicable_flags)
     CHECK(!write_acti_change(out, 0, 0, 0x8, "Lamp"));
     CHECK(out.empty());
 }
+
+
+TEST_CASE(save_change_masks_unsupported_flags)
+{
+    // A phantom flag would make the header advertise a field that was never written, so the writer emits only the
+    // bits its payload actually contains.
+    {
+        std::vector<std::uint8_t> out;
+        CHECK_EQ(write_stat_change(out, 0, 0x2, 0x8), false);   // STAT has no value component
+        CHECK(out.empty());
+        CHECK(write_stat_change(out, 0, 0x7, 0x8));             // masked down to 0x1
+        CHECK_EQ(out[3], 0x01u);
+        CHECK_EQ(out.size(), 15u);
+    }
+    {
+        std::vector<std::uint8_t> out;
+        CHECK(write_misc_change(out, 1, 0x6, 0x8, 0x42));       // 0x4 (name) is not a MISC field
+        CHECK_EQ(out[3], 0x02u);
+        CHECK_EQ(out.size(), 15u);
+        CHECK_EQ(out[9], 0x05u);                                 // one 5-byte field
+    }
+    {
+        std::vector<std::uint8_t> out;
+        CHECK_EQ(write_acti_change(out, 2, 0x2, 0x8, "Lamp"), false);
+        CHECK(out.empty());
+        CHECK(write_acti_change(out, 2, 0x6, 0x8, "Lamp"));     // masked down to 0x4
+        CHECK_EQ(out[3], 0x04u);
+        CHECK_EQ(out[9], 0x08u);                                 // name field only
+    }
+}
