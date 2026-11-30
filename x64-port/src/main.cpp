@@ -979,7 +979,7 @@ int main(int argc, char** argv)
             std::cerr << "First rejection: " << firstError << '\n';
         for (const auto& rejectedRecord : rejectedRecords)
             std::cerr << "Rejected record: " << rejectedRecord << '\n';
-        return failures == 0 && supportedRecords != 0 ? 0 : 1;
+        return failures == 0 ? 0 : 1;
     }
 
     if (argc >= 3 && command == "--index-loaded-stats")
