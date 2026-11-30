@@ -5,6 +5,7 @@
 #include "tes_object_book.hpp"
 #include "tes_object_cont.hpp"
 #include "tes_object_door.hpp"
+#include "tes_global.hpp"
 #include "tes_object_key.hpp"
 #include "tes_object_ligh.hpp"
 #include "tes_object_misc.hpp"
@@ -149,6 +150,7 @@ FormBase* construct_stat_record(void* memory, const void* record, std::size_t re
 void register_builtin_forms()
 {
     register_form_constructor(32, sizeof(TESObjectSTAT), &construct_stat_record);
+    register_global_form();
     register_acti_form();
     register_ammo_form();
     register_ammo_effect_form();

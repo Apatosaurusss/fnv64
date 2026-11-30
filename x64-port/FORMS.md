@@ -225,3 +225,16 @@ instead of guessing fields or carrying the x86 0x30-byte layout. Ammo effect res
 114 and returns a native pointer-sized address per stored FormID, leaving unresolved or wrong-type links null. This is
 the lookup boundary only; the engine's load-time master remap, warning behavior, effect ordering for calculations, and
 `ApplyAmmoEffects` remain open.
+
+## GLOB: split source unit for constructor and loader
+
+`TESGlobal` type 6 is created by constructor `0x005a6320` in `src/fallout_shared/tesobjectstat.cpp`, while `Load` at
+`0x005a64b0` and the destructor/save/copy methods are in `src/fallout_shared/tesglobal.cpp`; `build/units.json` assigns
+them to separate `/Od` units. The file name `tesobjectstat.cpp` is not evidence that the GLOB constructor belongs only
+to STAT. `tesobjectstat_o2_variant.cpp` contributes a STAT destructor adjustment thunk at `0x0051b6d0`, not a GLOB
+implementation, and is not folded into this type.
+
+The x64 GLOB data reader accepts `OBND` (12 bytes), `FNAM` (one type byte), and `FLTV` (four-byte float). Constructor
+defaults are type `'s'` and value `0.0`; EDID remains registry-owned. Float bytes are explicitly decoded as little
+endian. This port enables typed global lookup and mutable in-memory values, but does not yet apply globals to scripts,
+load them from the complete master order, or serialize/save their changes.
