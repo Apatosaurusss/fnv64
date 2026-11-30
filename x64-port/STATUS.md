@@ -8,7 +8,7 @@ This tracker covers verified work in the local x64 tree. Each percentage describ
 | --- | ---: | --- |
 | 1. Separate x64 target | 100% | Built an x64 PE32+ executable and kept the x86 reference build inputs intact. |
 | 2. Prove build and startup | 100% | Reproducible launch reads installed GOG data and writes logs. An induced exception produced a valid AMD64 minidump. Its exception stream contained the expected code `0xe0424e56`. |
-| 3. Make the data model x64 safe | 15% | Verified 64-bit file offsets and page operations, retail format readers, 67,282 byte-identical save change-form headers, and change-form lookup by saved FormID. Added rooted plain-NiNode world-transform composition from the reference math; a retail root-node smoke check passes. Composition through other NIF object classes is unsupported. Most engine layouts, assembly, calling conventions, ownership, and save restoration remain open. |
+| 3. Make the data model x64 safe | 20% | Verified 64-bit file offsets and page operations, retail format readers, 67,282 byte-identical save change-form headers, and change-form lookup by saved FormID. Added rooted NiNode and BSFadeNode world-transform composition from the reference math; a retail root-node smoke check passes. Composition through other NIF object classes is unsupported. Most engine layouts, assembly, calling conventions, ownership, and save restoration remain open. |
 | 4. Port libraries and platform interfaces | 5% | Static x64 zlib and Windows diagnostics are exercised. Graphics, audio and video, physics, and native plugin integration remain open. |
 | 5. Port a playable vertical slice | 0% | World startup, simulation, rendering, and interaction remain open. |
 | 6. Raise the memory ceiling | 5% | Page commit and decommit at a 4 GiB offset passed. Engine allocator migration and memory pressure checks remain open. |
@@ -16,6 +16,8 @@ This tracker covers verified work in the local x64 tree. Each percentage describ
 | 8. Reach compatibility milestones | 0% | Campaign, DLC, save restoration, and mod compatibility milestones remain open. |
 
 Scratch allocator check: 1 MiB alignment and out-of-order frees passed. The x64 zlib callbacks decoded a retail Fallout - Meshes.bsa entry from 43,749 stored bytes to 93,047 bytes.
+
+The x64 NIF inspector uses pointer storage adapted from the reference BSScrapArray pointer specialization. Tests verify that entries survive capacity growth and that destroying the array returns scratch space. A retail GOG mesh still reports its world transform. This covers the pointer storage path. Original PathBuilder integration and differential verification remain open.
 
 ## Verification tools
 
@@ -45,3 +47,24 @@ Two results look like faults and are not:
 - `FalloutNV_lang.esp` reports 0 records and 0 masters because the file is a 56-byte stub: a `TES4` header, a `HEDR`
   with zero records, and a `CNAM`. There is no record to count.
 - Every master prints `(0 bytes)` because the retail `DATA` subrecord following `MAST` is eight literal zero bytes.
+
+Step 3 reached 20% after the reference path helpers were wired into live archive lookup and read a 93,047-byte retail mesh through a path containing mixed and repeated separators and a dot segment. The x86 and x64 scratch allocator drivers also agreed on preserving live buffers during out-of-order frees, reusing the first allocation after tail rewind, and regrowing committed space. The x86 driver runs the original allocation and release function bodies with OS page calls supplied by the harness. Original PathBuilder integration and full heap parity remain open.
+
+BSA filename hash sweep: all 182,177 stored hashes matched across 21 installed GOG archives. Fallout - Voices1.bsa has 105 trailing NUL bytes in its declared filename table. The reader accepts NUL padding, rejects nonzero trailing bytes, and rejects payloads that overlap archive metadata.
+The same sweep matched all 4,584 folder hashes across the 21 archives.
+
+Native FormStore integration indexed 504,740 distinct record IDs from FalloutNV.esm and DeadMoney.esm. For GMST 0x0006de1c it selected DeadMoney.esm at payload offset 0x35b, matching the independent ordered-record scan. The registry owns record headers only. Live TESForm construction and save restoration remain open.
+
+The typed GMST reader decoded all 650 settings across 11 installed GOG plugins: 61 integer, 459 float, and 130 string. The sweep checks plugin payload compatibility. Runtime setting application remains open.
+
+A synthetic version-48 save applied one faction change to retail FACT 0x000ee68a in memory. The saved reaction list replaced 17 base reactions with one while preserving faction flags 0x100. A modded save correctly reported a missing reaction target plugin in the base-only active order.
+
+The faction payload sweep round-tripped all 404 faction changes across 30 local saves, totaling 56,994 identical bytes.
+
+The BSRandom differential check matched all 21,137 rows, including bounded draws, interleaved shared generator calls, signed unit floats, and both angle generators. Both builds also passed the lazy Windows tick seed check. Gameplay callers remain open.
+
+The x64 recursive lock uses atomic owner acquisition and release. It protects the shared BSRandom entry points. Tests verified nested ownership, cross-thread try-lock, and 20,000 protected updates. The RNG differential output remained identical.
+
+Decoded plain NIF nodes now use the original NiPointer template with a native atomic NiRefObject counter. A test retained a node after clearing the scene's owners. Retail GOG mesh inspection verified the same node transform after the ownership change.
+
+The native NIF reader loads BSFadeNode through its reference NiNode binary layout. The retail deathclaw sign mesh reports BSFadeNode as its root. A mixed BSFadeNode/NiNode hierarchy passed the transform and cycle checks.

@@ -17,8 +17,10 @@
 #include <DbgHelp.h>
 
 #include "bsa_header.hpp"
+#include "bsa_hash.hpp"
 #include "monitor_ticks.hpp"
 #include "nif_index.hpp"
+#include "path_util.hpp"
 #include "plugin_header.hpp"
 #include "save_index.hpp"
 #include "virtual_pages.hpp"
@@ -156,6 +158,23 @@ int main(int argc, char** argv)
             for (const auto& file : result.files)
                 std::cout << file.path << "\t" << file.storedSize << "\t0x"
                           << std::hex << file.dataOffset << std::dec << '\n';
+        else
+        {
+            if ((result.info.archiveFlags & 0x02u) != 0)
+            {
+                const auto mismatches = std::count_if(result.files.begin(), result.files.end(), [](const auto& file) {
+                    return bsa_file_hash(file.path) != file.nameHash;
+                });
+                std::cout << "BSA filename hash mismatches: " << mismatches << '\n';
+            }
+            if ((result.info.archiveFlags & 0x01u) != 0)
+            {
+                const auto mismatches = std::count_if(result.directories.begin(), result.directories.end(),
+                    [](const auto& directory) { return bsa_folder_hash(directory.name) != directory.nameHash; });
+                std::cout << "BSA folder hashes checked: " << result.directories.size()
+                          << ", mismatches: " << mismatches << '\n';
+            }
+        }
         return 0;
     }
 
@@ -167,6 +186,119 @@ int main(int argc, char** argv)
         RaiseException(crashCheckCode, EXCEPTION_NONCONTINUABLE, 0, nullptr);
         return 1;
     }
+    if (argc >= 5 && command == "--restore-save-faction")
+    {
+        FormId id{};
+        if (!parse_form_id(argv[3], id))
+        {
+            std::cerr << "Expected a 32-bit hexadecimal FormID\n";
+            return 2;
+        }
+        const auto faction = restore_saved_faction(argv[2], id, {argv + 4, argv + argc});
+        if (!faction.error.empty())
+        {
+            std::cerr << faction.error << '\n';
+            return 1;
+        }
+        std::cout << "Applied " << faction.changesApplied << " faction changes in memory\n"
+                  << "Form flags: 0x" << std::hex << faction.state.formFlags << std::dec << '\n'
+                  << "Faction reactions: " << faction.state.faction.reactions.size() << '\n';
+        if (faction.state.faction.factionFlags)
+            std::cout << "Faction flags: 0x" << std::hex << *faction.state.faction.factionFlags << std::dec << '\n';
+        if (faction.crimeCounts)
+            std::cout << "Faction crime counts: " << (*faction.crimeCounts)[0] << ", "
+                      << (*faction.crimeCounts)[1] << '\n';
+        return 0;
+    }
+
+    if (argc == 3 && command == "--verify-save-factions")
+    {
+        const auto result = verify_saved_faction_changes(argv[2]);
+        if (!result.error.empty())
+        {
+            std::cerr << result.error << '\n';
+            return 1;
+        }
+        std::cout << "Verified " << result.count << " faction payloads byte for byte (" << result.payloadBytes
+                  << " bytes)\n";
+        return 0;
+    }
+
+    if (argc >= 4 && command == "--read-save-changes")
+    {
+        FormId id{};
+        if (!parse_form_id(argv[3], id))
+        {
+            std::cerr << "Expected a 32-bit hexadecimal FormID\n";
+            return 2;
+        }
+        const auto result = read_save_change_payloads(argv[2], id);
+        if (!result.error.empty())
+        {
+            std::cerr << result.error << '\n';
+            return 1;
+        }
+        std::cout << "Read " << result.changes.size() << " change-form payloads\n";
+        for (const auto& change : result.changes)
+        {
+            std::cout << "Type " << static_cast<unsigned>(change.header.type)
+                      << ", payload at 0x" << std::hex << change.header.payloadOffset << std::dec
+                      << ", read " << change.bytes.size() << " bytes\n";
+            if (change.header.type != kFactionChangeType)
+                continue;
+            const auto decoded = decode_saved_faction_change(change);
+            if (!decoded.error.empty())
+            {
+                std::cerr << decoded.error << '\n';
+                return 1;
+            }
+            if (decoded.baseFlagBits)
+                std::cout << "Saved base flag bits: 0x" << std::hex << *decoded.baseFlagBits << std::dec << '\n';
+            if (decoded.factionFlags)
+                std::cout << "Faction flags: 0x" << std::hex << *decoded.factionFlags << std::dec << '\n';
+            if (decoded.crimeCounts)
+                std::cout << "Faction crime counts: " << (*decoded.crimeCounts)[0] << ", "
+                          << (*decoded.crimeCounts)[1] << '\n';
+            const auto encoded = reencode_saved_faction_change(decoded);
+            if (!encoded || *encoded != change.bytes)
+            {
+                std::cerr << "Faction change payload differs after re-encoding\n";
+                return 1;
+            }
+            std::cout << "Faction change payload round-tripped byte for byte\n";
+            if (!decoded.reactions)
+                continue;
+            std::vector<PackedSaveRef> targets;
+            targets.reserve(decoded.reactions->size());
+            for (const auto& reaction : *decoded.reactions)
+                targets.push_back(reaction.target);
+            const auto resolved = resolve_saved_references(argv[2], targets);
+            if (!resolved.error.empty())
+            {
+                std::cerr << resolved.error << '\n';
+                return 1;
+            }
+            std::cout << "Resolved " << resolved.formIds.size() << " faction reaction targets in save order"
+                      << ", decoded all " << change.bytes.size() << " payload bytes\n";
+            if (argc > 4)
+            {
+                const auto active = remap_save_forms(resolved.index, {argv + 4, argv + argc}, resolved.formIds);
+                if (!active.error.empty())
+                {
+                    std::cerr << active.error << '\n';
+                    return 1;
+                }
+                std::size_t changed = 0;
+                for (std::size_t i = 0; i < active.formIds.size(); ++i)
+                    if (active.formIds[i] != resolved.formIds[i])
+                        ++changed;
+                std::cout << "Mapped " << active.formIds.size() << " faction reaction targets to the active order"
+                          << " (" << changed << " IDs changed)\n";
+            }
+        }
+        return 0;
+    }
+
     if (argc == 4 && command == "--find-save-changes")
     {
         FormId id{};
@@ -332,7 +464,33 @@ int main(int argc, char** argv)
                   << token << '\n';
         return 0;
     }
-    if (argc == 4 && command == "--resolve-save-ref")
+    if (argc > 4 && command == "--resolve-save-ref")
+    {
+        std::vector<PackedSaveRef> refs;
+        for (int i = 3; i < argc; ++i)
+        {
+            std::uint32_t token{};
+            if (!parse_form_id(argv[i], token) || token > 0x00ffffff)
+            {
+                std::cerr << "Expected a 24-bit hexadecimal save reference\n";
+                return 2;
+            }
+            refs.push_back({static_cast<std::uint8_t>(token >> 16), static_cast<std::uint8_t>(token >> 8),
+                            static_cast<std::uint8_t>(token)});
+        }
+        const auto batch = resolve_saved_references(argv[2], refs);
+        if (!batch.error.empty())
+        {
+            std::cerr << batch.error << '\n';
+            return 1;
+        }
+        for (const auto id : batch.formIds)
+            std::cout << "Saved FormID 0x" << std::hex << id << std::dec << '\n';
+        return 0;
+    }
+
+    if ((argc == 4 && command == "--resolve-save-ref") ||
+        (argc >= 5 && command == "--find-save-ref-record"))
     {
         std::uint32_t token{};
         if (!parse_form_id(argv[3], token) || token > 0x00ffffff)
@@ -343,13 +501,48 @@ int main(int argc, char** argv)
         const PackedSaveRef bytes{static_cast<std::uint8_t>(token >> 16),
                                   static_cast<std::uint8_t>(token >> 8),
                                   static_cast<std::uint8_t>(token)};
-        const auto resolved = resolve_saved_ref(argv[2], bytes);
+        const auto resolved = inspect_saved_reference(argv[2], bytes);
         if (!resolved.formId)
         {
-            std::cerr << resolved.error << '\n';
+            std::cerr << resolved.index.error << '\n';
             return 1;
         }
-        std::cout << "Saved FormID 0x" << std::hex << *resolved.formId << '\n';
+        std::cout << "Saved FormID 0x" << std::hex << *resolved.formId << std::dec << '\n';
+        if (command == "--find-save-ref-record")
+        {
+            if (*resolved.formId == 0 || is_created_form_id(*resolved.formId))
+            {
+                std::cout << "Reference has no plugin record\n";
+                return 0;
+            }
+            const std::vector<std::string> paths(argv + 4, argv + argc);
+            std::vector<std::string> names;
+            names.reserve(paths.size());
+            for (const auto& path : paths)
+                names.push_back(fs::u8path(path).filename().u8string());
+            const auto remapped = remap_save_form(resolved.index, names, *resolved.formId);
+            if (!remapped.formId)
+            {
+                std::cerr << remapped.error << '\n';
+                return 1;
+            }
+            const auto records = index_loaded_forms(paths, *remapped.formId);
+            if (!records.error.empty())
+            {
+                std::cerr << records.error << '\n';
+                return 1;
+            }
+            if (!records.winner)
+            {
+                std::cerr << "No plugin record for the remapped FormID\n";
+                return 1;
+            }
+            const auto& winner = *records.winner;
+            std::cout << "Active FormID 0x" << std::hex << *remapped.formId << std::dec
+                      << ": " << std::string_view(winner.record.type.data(), winner.record.type.size())
+                      << " in " << winner.plugin << ", payload at 0x" << std::hex
+                      << winner.record.payloadOffset << std::dec << '\n';
+        }
         return 0;
     }
     if (argc >= 5 && command == "--remap-save-form")
@@ -400,6 +593,69 @@ int main(int argc, char** argv)
                       << std::hex << *save.selectedFormId << std::dec << '\n';
         return 0;
     }
+    if (argc >= 4 && command == "--index-loaded-forms")
+    {
+        FormId requested{};
+        if (!parse_form_id(argv[2], requested))
+        {
+            std::cerr << "Expected a 32-bit hexadecimal FormID\n";
+            return 2;
+        }
+        const std::vector<std::string> paths(argv + 3, argv + argc);
+        const auto result = index_loaded_forms(paths, requested);
+        if (!result.error.empty())
+        {
+            std::cerr << result.error << '\n';
+            return 1;
+        }
+        std::cout << "Indexed " << result.liveCount << " loaded forms\n";
+        if (result.winner)
+        {
+            const auto payload = read_plugin_record(paths[result.winnerSource], result.winner->record);
+            if (!payload.error.empty())
+            {
+                std::cerr << payload.error << '\n';
+                return 1;
+            }
+            const auto subrecords = index_plugin_subrecords(payload.bytes);
+            if (!subrecords.error.empty())
+            {
+                std::cerr << subrecords.error << '\n';
+                return 1;
+            }
+            std::cout << "Winning record in " << result.winner->plugin << ", payload at 0x"
+                      << std::hex << result.winner->record.payloadOffset << std::dec << '\n';
+            std::cout << "Decoded " << payload.bytes.size() << " bytes in "
+                      << subrecords.fields.size() << " subrecords\n";
+            const auto& type = result.winner->record.type;
+            if (std::string_view(type.data(), type.size()) == "GMST")
+            {
+                const auto setting = decode_game_setting(payload.bytes);
+                if (!setting.error.empty())
+                {
+                    std::cerr << setting.error << '\n';
+                    return 1;
+                }
+                std::cout << "Setting " << setting.key << " = ";
+                std::visit([](const auto& value) { std::cout << value; }, setting.value);
+                std::cout << '\n';
+            }
+            else if (std::string_view(type.data(), type.size()) == "FACT")
+            {
+                const auto faction = decode_plugin_faction(payload.bytes);
+                if (!faction.error.empty())
+                {
+                    std::cerr << faction.error << '\n';
+                    return 1;
+                }
+                if (faction.factionFlags)
+                    std::cout << "Faction flags: 0x" << std::hex << *faction.factionFlags << std::dec << '\n';
+                std::cout << "Plugin faction reactions: " << faction.reactions.size() << '\n';
+            }
+        }
+        return 0;
+    }
+
     if (argc >= 4 && command == "--find-loaded-form")
     {
         FormId requested{};
@@ -444,6 +700,57 @@ int main(int argc, char** argv)
                   << " (" << result.owner << ")\n";
         return 0;
     }
+    if (argc >= 4 && command == "--find-loaded-setting")
+    {
+        const auto settings = load_game_settings({argv + 3, argv + argc});
+        if (!settings.error.empty())
+        {
+            std::cerr << settings.error << '\n';
+            return 1;
+        }
+        const auto found = settings.entries.find(argv[2]);
+        if (found == settings.entries.end())
+        {
+            std::cerr << "Setting not found\n";
+            return 1;
+        }
+        std::cout << "Loaded " << settings.entries.size() << " game settings\n";
+        std::cout << found->first << " = ";
+        std::visit([](const auto& value) { std::cout << value; }, found->second.value);
+        std::cout << " (" << found->second.source << ")\n";
+        return 0;
+    }
+
+    if (argc == 3 && command == "--check-plugin-settings")
+    {
+        const auto index = index_plugin(argv[2]);
+        if (!index.error.empty())
+        {
+            std::cerr << index.error << '\n';
+            return 1;
+        }
+        std::array<std::size_t, 3> counts{};
+        std::size_t failures = 0;
+        for (const auto& record : index.records)
+        {
+            if (std::string_view(record.type.data(), record.type.size()) != "GMST")
+                continue;
+            const auto payload = read_plugin_record(argv[2], record);
+            const auto setting = payload.error.empty() ? decode_game_setting(payload.bytes)
+                                                       : GameSettingRecord{{}, {}, payload.error};
+            if (!setting.error.empty())
+            {
+                std::cerr << "GMST 0x" << std::hex << record.formId << std::dec << ": " << setting.error << '\n';
+                ++failures;
+                continue;
+            }
+            ++counts[setting.value.index()];
+        }
+        std::cout << "Decoded GMST records: " << counts[0] << " integer, " << counts[1]
+                  << " float, " << counts[2] << " string, " << failures << " failed\n";
+        return failures == 0 ? 0 : 1;
+    }
+
     const bool readPayload = command == "--read-plugin-record";
     if (((argc == 3 || argc == 4) && command == "--index-plugin") || (argc == 4 && readPayload))
     {
@@ -550,11 +857,12 @@ int main(int argc, char** argv)
             std::cerr << archive.error << '\n';
             return 1;
         }
-        const std::string wanted = argv[3];
-        const auto found = std::find_if(archive.files.begin(), archive.files.end(), [&wanted](const auto& file) {
-            return file.path == wanted;
-        });
-        if (found == archive.files.end())
+        std::string wanted = argv[3];
+        path_standardize(wanted.data());
+        path_remove_dot_slash(wanted.data());
+        wanted.resize(std::char_traits<char>::length(wanted.c_str()));
+        const auto* found = find_bsa_entry(archive, wanted);
+        if (!found)
         {
             std::cerr << "BSA entry not found\n";
             return 1;
@@ -588,18 +896,29 @@ int main(int argc, char** argv)
                 }
                 std::size_t childSlots = 0;
                 for (const auto& node : scene.nodes)
-                    childSlots += node.children.size();
+                    childSlots += node->children.size();
                 std::cout << "Validated " << childSlots << " child slots in "
-                          << scene.nodes.size() << " NiNode blocks\n";
+                          << scene.nodes.size() << " supported node blocks\n";
                 if (nodeBlock)
                 {
-                    const auto node = std::find_if(scene.nodes.begin(), scene.nodes.end(), [&](const auto& entry) {
-                        return entry.node == *nodeBlock;
+                    const auto foundNode = std::find_if(scene.nodes.begin(), scene.nodes.end(), [&](const auto& entry) {
+                        return entry->node == *nodeBlock;
                     });
-                    if (node == scene.nodes.end())
+                    if (foundNode == scene.nodes.end())
                     {
-                        std::cerr << "Block is missing or is not a plain NiNode\n";
+                        std::cerr << "Block is missing or is not a supported node\n";
                         return 1;
+                    }
+                    const NiPointer<NifSceneNode> node = *foundNode;
+                    std::cout << "Runtime type:";
+                    for (auto* type = &node->runtime_type(); type; type = type->base)
+                        std::cout << ' ' << type->name;
+                    std::cout << '\n';
+                    if (&node->runtime_type() == &fnv64::niSwitchNodeType)
+                    {
+                        const auto& switchNode = static_cast<const NifSwitchNode&>(*node);
+                        std::cout << "Active child slot: " << switchNode.activeChild
+                                  << ", switch flags: 0x" << std::hex << switchNode.switchFlags << std::dec << '\n';
                     }
                     const auto& local = node->local;
                     std::cout << "Node " << node->node << " flags 0x" << std::hex << node->flags << std::dec
@@ -625,7 +944,7 @@ int main(int argc, char** argv)
                     }
                     else
                     {
-                        std::cout << "World transform unavailable: plain NiNode chain does not reach a file root\n";
+                        std::cout << "World transform unavailable: supported node chain does not reach a file root\n";
                     }
                 }
                 const auto animation = read_nif_animation_links(content.bytes, index);
@@ -655,15 +974,22 @@ int main(int argc, char** argv)
                   << "       fnv64_x64 --index-save-changes <save.fos>\n"
                   << "       fnv64_x64 --find-save-changes <save.fos> <hex-form-id>\n"
                   << "       fnv64_x64 --verify-save-change-headers <save.fos>\n"
+                  << "       fnv64_x64 --read-save-changes <save.fos> <hex-form-id> [active-plugin-names...]\n"
+                  << "       fnv64_x64 --verify-save-factions <save.fos>\n"
+                  << "       fnv64_x64 --restore-save-faction <save.fos> <hex-form-id> <plugins-in-order...>\n"
                   << "       fnv64_x64 --check-virtual-pages\n"
                   << "       fnv64_x64 --check-crash-dump\n"
                   << "       fnv64_x64 --remap-save-form <save.fos> <hex-form-id> <active-plugin-names...>\n"
                   << "       fnv64_x64 --pack-save-ref <hex-table-index-or-created-id>\n"
-                  << "       fnv64_x64 --resolve-save-ref <save.fos> <hex-reference>\n"
+                  << "       fnv64_x64 --resolve-save-ref <save.fos> <hex-reference> [hex-reference ...]\n"
+                  << "       fnv64_x64 --find-save-ref-record <save.fos> <hex-reference> <plugins-in-order...>\n"
                   << "       fnv64_x64 --index-plugin <plugin.esm|plugin.esp> [hex-form-id]\n"
                   << "       fnv64_x64 --read-plugin-record <plugin.esm|plugin.esp> <hex-form-id>\n"
+                  << "       fnv64_x64 --check-plugin-settings <plugin.esm|plugin.esp>\n"
+                  << "       fnv64_x64 --find-loaded-setting <key> <plugins-in-order...>\n"
                   << "       fnv64_x64 --resolve-plugin-form <hex-form-id> <plugins-in-order...>\n"
                   << "       fnv64_x64 --find-loaded-form <hex-form-id> <plugins-in-order...>\n"
+                  << "       fnv64_x64 --index-loaded-forms <hex-form-id> <plugins-in-order...>\n"
                   << "       fnv64_x64 --inspect-bsa <archive.bsa>\n"
                   << "       fnv64_x64 --list-bsa <archive.bsa>\n"
                   << "       fnv64_x64 --check-bsa <archive.bsa>\n";
@@ -742,5 +1068,21 @@ int main(int argc, char** argv)
               << "Subdirectories: " << directories << "\n"
               << "Regular files: " << regularFiles << "\n"
               << "Total file size: " << totalBytes << " bytes" << std::endl;
+
+    const auto basePlugin = dataDirectory / "FalloutNV.esm";
+    if (fs::is_regular_file(basePlugin, error))
+    {
+        const auto settings = load_game_settings({basePlugin.u8string()});
+        if (!settings.error.empty())
+        {
+            std::cerr << "Could not load base game settings: " << settings.error << '\n';
+            if (g_log)
+                g_log << "Could not load base game settings: " << settings.error << std::endl;
+            return 1;
+        }
+        std::cout << "Loaded " << settings.entries.size() << " base game settings\n";
+        if (g_log)
+            g_log << "Loaded " << settings.entries.size() << " base game settings" << std::endl;
+    }
     return 0;
 }

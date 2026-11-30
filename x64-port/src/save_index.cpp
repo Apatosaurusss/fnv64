@@ -2,6 +2,7 @@
 #include "read_only_file.hpp"
 
 #include <algorithm>
+#include <cstring>
 #include <filesystem>
 #include <string_view>
 #include <unordered_map>
@@ -192,15 +193,15 @@ bool find_matching_refs(ReadOnlyFile& input, const SaveIndex& save, FormId id,
     return true;
 }
 
-SaveChangeIndex read_save_changes(const std::string& path, bool verifyEncodedHeaders,
-                                  std::optional<FormId> filter)
+SaveChangeIndex read_save_changes(ReadOnlyFile& input, const SaveIndex& save, bool verifyEncodedHeaders,
+                                  std::optional<FormId> filter, std::vector<SaveChangePayload>* payloads = nullptr,
+                                  std::optional<std::uint8_t> type = {})
 {
-    ReadOnlyFile input(std::filesystem::u8path(path));
-    const auto save = read_save_index(input, {});
     if (!save.error.empty())
         return {{}, save.error};
     std::vector<std::uint32_t> references;
-    if (filter && !find_matching_refs(input, save, *filter, references))
+    if (filter && (!input.seek(save.formTableOffset + sizeof(FormId)) ||
+                   !find_matching_refs(input, save, *filter, references)))
         return {{}, "Cannot read saved FormID table"};
 
     const auto sectionEnd = save.changeFormsEnd;
@@ -210,12 +211,14 @@ SaveChangeIndex read_save_changes(const std::string& path, bool verifyEncodedHea
         return {{}, "Invalid change-form section range"};
     constexpr std::size_t headerSize = 9;
     constexpr std::uint32_t maxChangeForms = 1u << 20;
+    constexpr std::size_t maxSelectedBytes = 128u * 1024u * 1024u;
+    std::size_t selectedBytes = 0;
     if (save.changeFormCount > maxChangeForms ||
         save.changeFormCount > (sectionEnd - save.changeFormsOffset) / (headerSize + 1))
         return {{}, "Change-form count exceeds section or index capacity"};
 
     SaveChangeIndex result;
-    if (!filter)
+    if (!filter && !payloads)
         result.forms.reserve(save.changeFormCount);
     // Reference LoadHeader (0x008644b0) reads nine bytes, then a 1-, 2-, or 4-byte size.
     for (std::uint32_t i = 0; i < save.changeFormCount; ++i)
@@ -234,7 +237,7 @@ SaveChangeIndex read_save_changes(const std::string& path, bool verifyEncodedHea
 
         const auto payloadOffset = input.position();
         const auto payloadSize = read_le(length, width);
-        if (payloadSize > sectionEnd - payloadOffset || !input.seek(payloadOffset + payloadSize))
+        if (payloadSize > sectionEnd - payloadOffset)
             return {{}, "Change-form payload exceeds section at byte " + std::to_string(offset)};
         const SaveChangeForm form{payloadOffset, payloadSize, read_le(header + 3, 4),
                                   {header[0], header[1], header[2]},
@@ -248,8 +251,26 @@ SaveChangeIndex read_save_changes(const std::string& path, bool verifyEncodedHea
                 !std::equal(length, length + width, encoded.bytes.begin() + headerSize))
                 return {{}, "Change-form header round trip differs at byte " + std::to_string(offset)};
         }
-        if (!filter || std::binary_search(references.begin(), references.end(), packed_value(form.reference)))
-            result.forms.push_back(form);
+        const bool matches = (!type || form.type == *type) && (!filter ||
+            std::binary_search(references.begin(), references.end(), packed_value(form.reference)));
+        if (payloads && matches)
+        {
+            // BGSLoadFormBuffer::ReadFormData (0x00864540) reads the declared byte count.
+            if (payloadSize > maxSelectedBytes - selectedBytes)
+                return {{}, "Selected change-form payloads exceed 128 MiB"};
+            SaveChangePayload payload{form, std::vector<std::uint8_t>(payloadSize)};
+            if (!input.read_exact(payload.bytes.data(), payload.bytes.size()))
+                return {{}, "Cannot read change-form payload at byte " + std::to_string(payloadOffset)};
+            selectedBytes += payloadSize;
+            payloads->push_back(std::move(payload));
+        }
+        else
+        {
+            if (!input.seek(payloadOffset + payloadSize))
+                return {{}, "Cannot skip change-form payload at byte " + std::to_string(payloadOffset)};
+            if (matches)
+                result.forms.push_back(form);
+        }
     }
     if (input.position() != sectionEnd)
         return {{}, "Change-form records do not fill the declared section"};
@@ -259,12 +280,97 @@ SaveChangeIndex read_save_changes(const std::string& path, bool verifyEncodedHea
 
 SaveChangeIndex index_save_changes(const std::string& path, bool verifyEncodedHeaders)
 {
-    return read_save_changes(path, verifyEncodedHeaders, {});
+    ReadOnlyFile input(std::filesystem::u8path(path));
+    return read_save_changes(input, read_save_index(input, {}), verifyEncodedHeaders, {});
 }
 
 SaveChangeIndex find_save_changes(const std::string& path, FormId savedFormId)
 {
-    return read_save_changes(path, false, savedFormId);
+    ReadOnlyFile input(std::filesystem::u8path(path));
+    return read_save_changes(input, read_save_index(input, {}), false, savedFormId);
+}
+
+SaveChangePayloadResult read_save_change_payloads(const std::string& path, FormId savedFormId)
+{
+    SaveChangePayloadResult result;
+    ReadOnlyFile input(std::filesystem::u8path(path));
+    auto index = read_save_changes(input, read_save_index(input, {}), false, savedFormId, &result.changes);
+    if (!index.error.empty())
+        return {{}, std::move(index.error)};
+    return result;
+}
+
+static bool saved_field_fits(const SaveChangePayload& change, std::size_t cursor, std::size_t width)
+{
+    // BGSLoadGameBuffer::ReadTypedData (0x00864820) consumes a trailing spacer.
+    return cursor < change.bytes.size() && width < change.bytes.size() - cursor &&
+           change.bytes[cursor + width] == '|';
+}
+
+bool apply_saved_base_form_flags(const SaveChangePayload& change, std::size_t& cursor,
+                                 bool isReference, std::uint32_t& formFlags)
+{
+    // TESForm::LoadGame (0x00484da0) reads a dword only for change bit 0.
+    if ((change.header.changeFlags & 1u) == 0)
+        return true;
+    constexpr std::size_t wireSize = 4;
+    if (!saved_field_fits(change, cursor, wireSize))
+        return false;
+
+    const auto savedFlags = read_le(change.bytes.data() + cursor, wireSize);
+    const std::uint32_t mask = isReference ? 0x00912860u : 0x40000c20u;
+    formFlags = (formFlags & ~mask) | (savedFlags & mask);
+    cursor += wireSize + 1;
+    return true;
+}
+
+std::optional<std::uint32_t> read_saved_element_count(const SaveChangePayload& change, std::size_t& cursor)
+{
+    // BGSLoadGameBuffer::ReadElementCount (0x00864a60): low two bits select the wire width.
+    if (cursor >= change.bytes.size())
+        return std::nullopt;
+    const auto kind = change.bytes[cursor] & 3u;
+    if (kind == 3u)
+        return std::nullopt;
+    const auto width = 1u << kind;
+    if (!saved_field_fits(change, cursor, width))
+        return std::nullopt;
+    const auto value = read_le(change.bytes.data() + cursor, width) >> 2;
+    cursor += width + 1;
+    return value;
+}
+
+SavedFactionReactions read_saved_faction_reactions(const SaveChangePayload& change, std::size_t& cursor)
+{
+    // TESReactionForm::LoadGame reads a count, then a packed ID and two signed dwords.
+    if ((change.header.changeFlags & 4u) == 0)
+        return {};
+    constexpr std::size_t entrySize = (3 + 1) + (4 + 1) + (4 + 1);
+    auto next = cursor;
+    const auto count = read_saved_element_count(change, next);
+    if (!count || *count > (change.bytes.size() - next) / entrySize)
+        return {{}, "Invalid saved faction reaction list length"};
+
+    std::vector<SavedFactionReaction> reactions;
+    reactions.reserve(*count);
+    for (std::uint32_t i = 0; i < *count; ++i, next += entrySize)
+    {
+        if (!saved_field_fits(change, next, 3) ||
+            !saved_field_fits(change, next + 4, 4) ||
+            !saved_field_fits(change, next + 9, 4))
+            return {{}, "Invalid saved faction reaction field spacer"};
+        const auto* bytes = change.bytes.data() + next;
+        SavedFactionReaction reaction{{bytes[0], bytes[1], bytes[2]}, 0, 0};
+        const auto reactionBits = read_le(bytes + 4, 4);
+        const auto fightBits = read_le(bytes + 9, 4);
+        std::memcpy(&reaction.reaction, &reactionBits, sizeof(reaction.reaction));
+        std::memcpy(&reaction.fightReaction, &fightBits, sizeof(reaction.fightReaction));
+        reactions.push_back(reaction);
+    }
+    // The reference inserts each decoded entry at the head of the list.
+    std::reverse(reactions.begin(), reactions.end());
+    cursor = next;
+    return {std::move(reactions), {}};
 }
 
 std::optional<PackedSaveRef> pack_save_ref(std::uint32_t mapValue)
@@ -280,25 +386,207 @@ std::optional<PackedSaveRef> pack_save_ref(std::uint32_t mapValue)
                          static_cast<std::uint8_t>(encoded)};
 }
 
-SaveFormRemap resolve_saved_ref(const std::string& path, PackedSaveRef bytes)
+std::optional<std::vector<std::uint8_t>> reencode_saved_faction_reactions(
+    const std::vector<SavedFactionReaction>& reactions, unsigned countWidth)
+{
+    if (reactions.size() >= 0x40000000u)
+        return std::nullopt;
+    const auto count = static_cast<std::uint32_t>(reactions.size());
+    const auto minimumWidth = count < 0x40u ? 1u : (count < 0x4000u ? 2u : 4u);
+    const auto width = countWidth == 0 ? minimumWidth : countWidth;
+    if ((width != 1 && width != 2 && width != 4) || width < minimumWidth)
+        return std::nullopt;
+    const auto kind = width == 1 ? 0u : (width == 2 ? 1u : 2u);
+    std::vector<std::uint8_t> bytes;
+    bytes.reserve(width + 1 + 14 * reactions.size());
+    const auto field = [&bytes](std::uint32_t value, unsigned size) {
+        for (unsigned i = 0; i < size; ++i)
+            bytes.push_back(static_cast<std::uint8_t>(value >> (i * 8)));
+        bytes.push_back('|');
+    };
+    field((count << 2) | kind, width);
+    for (auto it = reactions.rbegin(); it != reactions.rend(); ++it)
+    {
+        bytes.insert(bytes.end(), it->target.begin(), it->target.end());
+        bytes.push_back('|');
+        field(static_cast<std::uint32_t>(it->reaction), 4);
+        field(static_cast<std::uint32_t>(it->fightReaction), 4);
+    }
+    return bytes;
+}
+
+SavedFactionChange decode_saved_faction_change(const SaveChangePayload& change)
+{
+    const auto fail = [](const char* message) {
+        SavedFactionChange result;
+        result.error = message;
+        return result;
+    };
+    constexpr std::uint32_t supportedFlags = 0x80000007u;
+    if (change.header.type != kFactionChangeType || (change.header.changeFlags & ~supportedFlags) != 0)
+        return fail("Unsupported faction change type or flags");
+    SavedFactionChange result;
+    std::size_t cursor = 0;
+    std::uint32_t baseFlagBits = 0;
+    if (!apply_saved_base_form_flags(change, cursor, false, baseFlagBits))
+        return fail("Invalid faction base flags field");
+    if ((change.header.changeFlags & 1u) != 0)
+    {
+        result.baseFlagBits = baseFlagBits;
+        result.rawBaseFlags = read_le(change.bytes.data(), 4);
+    }
+    const auto reactionStart = cursor;
+    auto reactions = read_saved_faction_reactions(change, cursor);
+    if (!reactions.error.empty())
+        return fail(reactions.error.c_str());
+    result.reactions = std::move(reactions.reactions);
+    if (result.reactions)
+        result.reactionCountWidth = 1u << (change.bytes[reactionStart] & 3u);
+
+    // TESFaction::LoadGame (0x005fd730) reads faction flags, then major and minor counts.
+    const auto read_dword = [&]() -> std::optional<std::uint32_t> {
+        if (!saved_field_fits(change, cursor, 4))
+            return std::nullopt;
+        const auto value = read_le(change.bytes.data() + cursor, 4);
+        cursor += 5;
+        return value;
+    };
+    if ((change.header.changeFlags & 2u) != 0)
+    {
+        result.factionFlags = read_dword();
+        if (!result.factionFlags)
+            return fail("Invalid saved faction flags field");
+    }
+    if ((change.header.changeFlags & 0x80000000u) != 0)
+    {
+        std::array<std::int32_t, 2> counts{};
+        for (auto& count : counts)
+        {
+            const auto bits = read_dword();
+            if (!bits)
+                return fail("Invalid saved faction crime count");
+            std::memcpy(&count, &*bits, sizeof(count));
+        }
+        result.crimeCounts = counts;
+    }
+    if (cursor != change.bytes.size())
+        return fail("Trailing bytes in saved faction change");
+    return result;
+}
+
+std::optional<std::vector<std::uint8_t>> reencode_saved_faction_change(const SavedFactionChange& change)
+{
+    if (!change.error.empty())
+        return std::nullopt;
+    std::vector<std::uint8_t> bytes;
+    const auto append_dword = [&bytes](std::uint32_t value) {
+        for (unsigned i = 0; i < 4; ++i)
+            bytes.push_back(static_cast<std::uint8_t>(value >> (i * 8)));
+        bytes.push_back('|');
+    };
+    if (change.rawBaseFlags)
+        append_dword(*change.rawBaseFlags);
+    if (change.reactions)
+    {
+        const auto encoded = reencode_saved_faction_reactions(*change.reactions, change.reactionCountWidth);
+        if (!encoded)
+            return std::nullopt;
+        bytes.insert(bytes.end(), encoded->begin(), encoded->end());
+    }
+    if (change.factionFlags)
+        append_dword(*change.factionFlags);
+    if (change.crimeCounts)
+        for (const auto count : *change.crimeCounts)
+            append_dword(static_cast<std::uint32_t>(count));
+    return bytes;
+}
+
+SavedFactionVerification verify_saved_faction_changes(const std::string& path)
+{
+    ReadOnlyFile input(std::filesystem::u8path(path));
+    std::vector<SaveChangePayload> changes;
+    const auto scan = read_save_changes(input, read_save_index(input, {}), false, {}, &changes, kFactionChangeType);
+    if (!scan.error.empty())
+        return {0, 0, scan.error};
+    SavedFactionVerification result;
+    for (const auto& change : changes)
+    {
+        const auto decoded = decode_saved_faction_change(change);
+        const auto encoded = reencode_saved_faction_change(decoded);
+        if (!encoded || *encoded != change.bytes)
+        {
+            result.error = "Faction payload at byte " + std::to_string(change.header.payloadOffset) + ": " +
+                (decoded.error.empty() ? "bytes differ after re-encoding" : decoded.error);
+            return result;
+        }
+        ++result.count;
+        result.payloadBytes += change.bytes.size();
+    }
+    return result;
+}
+
+static SaveFormRemapBatch resolve_saved_reference_ids(ReadOnlyFile& input, const SaveIndex& index,
+                                                      const std::vector<PackedSaveRef>& refs)
+{
+    if (!index.error.empty())
+        return {{}, index.error};
+    SaveFormRemapBatch result;
+    result.formIds.reserve(refs.size());
+    for (const auto& ref : refs)
+    {
+        const auto value = packed_value(ref);
+        if (value == 0 || (value & createdFlag))
+        {
+            result.formIds.push_back(value == 0 ? 0 : createdPrefix | (value & ~createdFlag));
+            continue;
+        }
+        if (value > index.formCount)
+            return {{}, "FormID table index out of range"};
+        const auto offset = index.formTableOffset + 4 +
+                            static_cast<PluginOffset>(value - 1) * sizeof(FormId);
+        unsigned char bytes[4]{};
+        if (!input.seek(offset) || !input.read_exact(bytes, sizeof(bytes)))
+            return {{}, "Cannot read FormID table entry"};
+        result.formIds.push_back(read_le(bytes, sizeof(bytes)));
+    }
+    return result;
+}
+
+SavedReferenceBatch resolve_saved_references(const std::string& path, const std::vector<PackedSaveRef>& refs)
+{
+    ReadOnlyFile input(std::filesystem::u8path(path));
+    auto index = read_save_index(input, {});
+    auto resolved = resolve_saved_reference_ids(input, index, refs);
+    return {std::move(index), std::move(resolved.formIds), std::move(resolved.error)};
+}
+
+SavedReference inspect_saved_reference(const std::string& path, PackedSaveRef bytes)
 {
     // Reference BGSNumericIDIndex::GetNumericID (0x00853500).
     const auto value = packed_value(bytes);
     std::optional<std::uint32_t> tableIndex;
     if (value != 0 && !(value & createdFlag))
         tableIndex = value - 1;
-    const auto save = inspect_save_index(path, tableIndex);
-    if (!save.error.empty())
-        return {{}, save.error};
+    SavedReference result{inspect_save_index(path, tableIndex), std::nullopt};
+    if (!result.index.error.empty())
+        return result;
     if (value & createdFlag)
-        return {createdPrefix | (value & ~createdFlag), {}};
-    if (value == 0)
-        return {FormId{0}, {}};
-    return {save.selectedFormId, {}};
+        result.formId = createdPrefix | (value & ~createdFlag);
+    else if (value == 0)
+        result.formId = FormId{0};
+    else
+        result.formId = result.index.selectedFormId;
+    return result;
 }
 
-SaveFormRemap remap_save_form(const SaveIndex& save, const std::vector<std::string>& activePlugins,
-                             FormId savedFormId)
+SaveFormRemap resolve_saved_ref(const std::string& path, PackedSaveRef bytes)
+{
+    auto result = inspect_saved_reference(path, bytes);
+    return {result.formId, std::move(result.index.error)};
+}
+
+SaveFormRemapBatch remap_save_forms(const SaveIndex& save, const std::vector<std::string>& activePlugins,
+                                   const std::vector<FormId>& savedFormIds)
 {
     constexpr FormId createdSlot = 0xff;
     constexpr FormId objectMask = 0x00ffffff;
@@ -322,14 +610,102 @@ SaveFormRemap remap_save_form(const SaveIndex& save, const std::vector<std::stri
             return {{}, "Empty or duplicate plugin name in active order"};
     }
 
-    // Reference RemapFormID (0x00846d80) preserves IDs created in the save.
-    const auto savedSlot = savedFormId >> 24;
-    if (savedSlot == createdSlot)
-        return {savedFormId, {}};
-    if (savedSlot >= save.plugins.size())
-        return {{}, "FormID slot lies outside the saved plugin list"};
-    const auto active = activeSlots.find(name_key(save.plugins[savedSlot]));
-    if (active == activeSlots.end())
-        return {{}, "FormID's saved plugin is absent from the active order"};
-    return {(active->second << 24) | (savedFormId & objectMask), {}};
+    std::vector<std::optional<FormId>> remappedSlots(save.plugins.size());
+    for (std::size_t i = 0; i < save.plugins.size(); ++i)
+        if (const auto active = activeSlots.find(name_key(save.plugins[i])); active != activeSlots.end())
+            remappedSlots[i] = active->second;
+
+    SaveFormRemapBatch result;
+    result.formIds.reserve(savedFormIds.size());
+    for (const auto savedFormId : savedFormIds)
+    {
+        const auto savedSlot = savedFormId >> 24;
+        // Null stays null. Reference RemapFormID (0x00846d80) preserves created IDs.
+        if (savedFormId == 0 || savedSlot == createdSlot)
+        {
+            result.formIds.push_back(savedFormId);
+            continue;
+        }
+        if (savedSlot >= remappedSlots.size())
+            return {{}, "FormID slot lies outside the saved plugin list"};
+        const auto active = remappedSlots[savedSlot];
+        if (!active)
+            return {{}, "Saved plugin is absent from the active order: " + save.plugins[savedSlot]};
+        result.formIds.push_back((*active << 24) | (savedFormId & objectMask));
+    }
+    return result;
+}
+
+SaveFormRemap remap_save_form(const SaveIndex& save, const std::vector<std::string>& activePlugins,
+                             FormId savedFormId)
+{
+    auto result = remap_save_forms(save, activePlugins, {savedFormId});
+    if (!result.error.empty())
+        return {{}, std::move(result.error)};
+    return {result.formIds.front(), {}};
+}
+
+RestoredFaction restore_saved_faction(const std::string& savePath, FormId savedId,
+                                     const std::vector<std::string>& activePaths)
+{
+    const auto fail = [](std::string error) -> RestoredFaction {
+        return {{}, {}, 0, std::move(error)};
+    };
+    if (savedId == 0 || is_created_form_id(savedId))
+        return fail("Faction restore requires a plugin FormID");
+    std::vector<std::string> activeNames;
+    activeNames.reserve(activePaths.size());
+    for (const auto& path : activePaths)
+        activeNames.push_back(std::filesystem::u8path(path).filename().u8string());
+    ReadOnlyFile input(std::filesystem::u8path(savePath));
+    const auto save = read_save_index(input, {});
+    const auto activeId = remap_save_form(save, activeNames, savedId);
+    if (!activeId.formId)
+        return fail(activeId.error);
+
+    RestoredFaction result;
+    result.state = load_plugin_faction(activePaths, *activeId.formId);
+    if (!result.state.error.empty())
+        return fail(result.state.error);
+    std::vector<SaveChangePayload> changes;
+    const auto scan = read_save_changes(input, save, false, savedId, &changes);
+    if (!scan.error.empty())
+        return fail(scan.error);
+
+    for (const auto& change : changes)
+    {
+        const auto decoded = decode_saved_faction_change(change);
+        if (!decoded.error.empty())
+            return fail(decoded.error);
+        std::size_t cursor = 0;
+        if (!apply_saved_base_form_flags(change, cursor, false, result.state.formFlags))
+            return fail("Invalid faction base flags field");
+        if (decoded.factionFlags)
+            result.state.faction.factionFlags = decoded.factionFlags;
+        if (decoded.crimeCounts)
+            result.crimeCounts = decoded.crimeCounts;
+        if (decoded.reactions)
+        {
+            std::vector<PackedSaveRef> targets;
+            targets.reserve(decoded.reactions->size());
+            for (const auto& reaction : *decoded.reactions)
+                targets.push_back(reaction.target);
+            const auto saved = resolve_saved_reference_ids(input, save, targets);
+            if (!saved.error.empty())
+                return fail(saved.error);
+            const auto active = remap_save_forms(save, activeNames, saved.formIds);
+            if (!active.error.empty())
+                return fail(active.error);
+            auto& reactions = result.state.faction.reactions;
+            reactions.clear();
+            reactions.reserve(active.formIds.size());
+            for (std::size_t i = 0; i < active.formIds.size(); ++i)
+            {
+                const auto& entry = (*decoded.reactions)[i];
+                reactions.push_back({active.formIds[i], entry.reaction, entry.fightReaction});
+            }
+        }
+        ++result.changesApplied;
+    }
+    return result;
 }

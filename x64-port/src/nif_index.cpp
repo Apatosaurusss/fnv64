@@ -1,4 +1,6 @@
 #include "nif_index.hpp"
+#include "scrap_array.hpp"
+#include <optional>
 
 #include <cstring>
 #include <algorithm>
@@ -170,7 +172,10 @@ NifSceneLinks read_nif_node_links(const std::vector<std::uint8_t>& bytes, const 
         const auto& block = index.blocks[i];
         if (block.typeIndex >= index.types.size())
             return {{}, "Invalid node block type"};
-        if (index.types[block.typeIndex] != "NiNode")
+        const auto& type = index.types[block.typeIndex];
+        const bool fadeNode = type == fnv64::bsFadeNodeType.name;
+        const bool switchNode = type == fnv64::niSwitchNodeType.name;
+        if (!fadeNode && !switchNode && type != fnv64::niNodeType.name)
             continue;
         if (block.offset > bytes.size() || block.size > bytes.size() - block.offset)
             return {{}, "Node block lies outside the asset"};
@@ -194,7 +199,15 @@ NifSceneLinks read_nif_node_links(const std::vector<std::uint8_t>& bytes, const 
             return true;
         };
 
-        NifSceneNode node{};
+        // BSFadeNode::LoadBinary (0x00b4dee0) delegates to NiNode with no additional fields.
+        NiPointer<NifSceneNode> owner;
+        if (switchNode)
+            owner = new NifSwitchNode{};
+        else if (fadeNode)
+            owner = new NifFadeNode{};
+        else
+            owner = new NifSceneNode{};
+        auto& node = *owner;
         node.node = static_cast<std::uint32_t>(i);
         if (!cursor.number(4, node.nameIndex) ||
             (node.nameIndex != nullLink && node.nameIndex >= index.stringCount) ||
@@ -208,9 +221,21 @@ NifSceneLinks read_nif_node_links(const std::vector<std::uint8_t>& bytes, const 
             if (!cursor.float32(component))
                 return {{}, "Truncated NiNode rotation in block " + std::to_string(i)};
         if (!cursor.float32(node.local.scale) || !read_links(nullptr) || !read_link(node.collision) ||
-            !read_links(&node.children) || !read_links(nullptr) || cursor.remaining() != 0)
+            !read_links(&node.children) || !read_links(nullptr))
             return {{}, "Invalid NiNode links or field lengths in block " + std::to_string(i)};
-        result.nodes.push_back(std::move(node));
+        if (switchNode)
+        {
+            // NiSwitchNode::LoadBinary (0x00a94570), for modern stream versions.
+            std::uint32_t flags{}, active{};
+            if (!cursor.number(2, flags) || !cursor.number(4, active))
+                return {{}, "Truncated NiSwitchNode fields in block " + std::to_string(i)};
+            auto& derived = static_cast<NifSwitchNode&>(node);
+            derived.switchFlags = static_cast<std::uint16_t>(flags | 2u);
+            std::memcpy(&derived.activeChild, &active, sizeof(active));
+        }
+        if (cursor.remaining() != 0)
+            return {{}, "Unexpected node fields in block " + std::to_string(i)};
+        result.nodes.push_back(owner);
     }
     return result;
 }
@@ -221,13 +246,13 @@ NifWorldTransform nif_node_world_transform(const NifSceneLinks& scene, std::uint
         return {{}, scene.error};
     const auto find_node = [&scene](std::uint32_t id) -> const NifSceneNode* {
         for (const auto& node : scene.nodes)
-            if (node.node == id)
-                return &node;
+            if (node->node == id)
+                return &*node;
         return nullptr;
     };
     const auto* current = find_node(wanted);
     if (!current)
-        return {{}, "World transform is supported only for plain NiNode blocks"};
+        return {{}, "World transform requires a supported node block"};
 
     struct Parent
     {
@@ -235,8 +260,9 @@ NifWorldTransform nif_node_world_transform(const NifSceneLinks& scene, std::uint
         bool ambiguous = false;
     };
     std::unordered_map<std::uint32_t, Parent> parents;
-    for (const auto& candidate : scene.nodes)
+    for (const auto& owner : scene.nodes)
     {
+        const auto& candidate = *owner;
         for (const auto child : candidate.children)
         {
             if (child == nullLink)
@@ -249,17 +275,21 @@ NifWorldTransform nif_node_world_transform(const NifSceneLinks& scene, std::uint
         }
     }
 
-    std::vector<const NifSceneNode*> chain;
+    std::optional<PageScratch> largeChainHeap;
+    if (scene.nodes.size() > 256 * 1024)
+        largeChainHeap.emplace(32 * 1024 * 1024);
+    ScrapPointerArray<const NifSceneNode*> chain(largeChainHeap ? *largeChainHeap : thread_scrap_heap());
     while (current)
     {
         if (chain.size() == scene.nodes.size())
-            return {{}, "Cycle in plain NiNode child links"};
-        chain.push_back(current);
+            return {{}, "Cycle in node child links"};
+        if (!chain.push_back(current))
+            return {{}, "NiNode parent chain exceeds available scratch storage"};
         const auto parent = parents.find(current->node);
         if (parent == parents.end())
             break;
         if (parent->second.ambiguous)
-            return {{}, "NiNode has multiple plain NiNode parents"};
+            return {{}, "Node has multiple supported parents"};
         current = parent->second.node;
     }
     if (std::find(scene.roots.begin(), scene.roots.end(), chain.back()->node) == scene.roots.end())

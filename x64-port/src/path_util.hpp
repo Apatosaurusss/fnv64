@@ -3,7 +3,7 @@
 #include <cstddef>
 
 // The engine's path helpers operate in place on caller-owned buffers. The port keeps those contracts and replaces the
-// CRT aliases the reference used (FUN_00ec7750 is strstr, FUN_00ec7690 is strchr, FUN_00eca7f4 is tolower) with the
+// CRT aliases the reference used (FUN_00ec7750 is strstr, FUN_00ec7690 is strchr, FUN_00eca7f4 is toupper) with the
 // standard functions.
 //
 // Reference: src/gamebryo2.2/corelibs/nisystem/nipath.cpp, nipath_console.cpp.

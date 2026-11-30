@@ -88,3 +88,34 @@ TEST_CASE(plugin_form_id_stays_32_bits)
     static_assert(sizeof(FormId) == 4, "serialized FormIDs remain 32-bit");
     CHECK_EQ(sizeof(FormId), 4);
 }
+
+TEST_CASE(game_setting_decodes_signed_values_and_owns_strings)
+{
+    std::vector<std::uint8_t> payload;
+    append_subrecord(payload, "EDID", std::string("iFixture", 9));
+    append_subrecord(payload, "DATA", std::string("\xfe\xff\xff\xff", 4));
+    const auto integer = decode_game_setting(payload);
+    CHECK(integer.error.empty());
+    CHECK_EQ(std::get<std::int32_t>(integer.value), -2);
+
+    payload.clear();
+    append_subrecord(payload, "EDID", std::string("SFixture", 9));
+    append_subrecord(payload, "DATA", std::string("text", 5));
+    const auto setting = decode_game_setting(payload);
+    payload.assign(payload.size(), 0);
+    CHECK(setting.error.empty());
+    CHECK_EQ(setting.key, std::string("SFixture"));
+    CHECK_EQ(std::get<std::string>(setting.value), std::string("text"));
+}
+
+TEST_CASE(game_setting_rejects_a_short_number_and_unterminated_string)
+{
+    std::vector<std::uint8_t> payload;
+    append_subrecord(payload, "EDID", std::string("fFixture", 9));
+    append_subrecord(payload, "DATA", "123");
+    CHECK(!decode_game_setting(payload).error.empty());
+    payload.clear();
+    append_subrecord(payload, "EDID", std::string("sFixture", 9));
+    append_subrecord(payload, "DATA", "text");
+    CHECK(!decode_game_setting(payload).error.empty());
+}

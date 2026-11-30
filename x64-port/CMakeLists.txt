@@ -26,7 +26,8 @@ endfunction()
 add_library(fnv64_core STATIC
     src/bsa_header.cpp src/bsa_archive.cpp src/plugin_header.cpp
     src/save_index.cpp src/virtual_pages.cpp src/nif_index.cpp src/zlib_decode.cpp
-    src/form_store.cpp src/path_util.cpp src/collision.cpp src/bsa_hash.cpp)
+    src/form_store.cpp src/path_util.cpp src/collision.cpp src/bsa_hash.cpp src/bs_random.cpp
+    src/recursive_spin_lock.cpp)
 target_include_directories(fnv64_core PUBLIC src)
 target_link_libraries(fnv64_core PUBLIC fnv_zlib)
 target_compile_features(fnv64_core PRIVATE cxx_std_17)
@@ -42,8 +43,9 @@ if(FNV64_BUILD_TESTS)
     enable_testing()
     add_executable(fnv64_x64_tests
         tests/test_main.cpp tests/test_bsa_header.cpp tests/test_bsa_archive.cpp tests/test_plugin_subrecords.cpp
-        tests/test_save_header.cpp tests/test_zlib.cpp tests/test_virtual_pages.cpp
-        tests/test_form_store.cpp tests/test_path_util.cpp tests/test_point3.cpp tests/test_collision.cpp tests/test_bsa_hash.cpp)
+        tests/test_save_header.cpp tests/test_zlib.cpp tests/test_virtual_pages.cpp tests/test_nif_transform.cpp
+        tests/test_form_store.cpp tests/test_path_util.cpp tests/test_point3.cpp tests/test_collision.cpp
+        tests/test_bsa_hash.cpp tests/test_recursive_spin_lock.cpp tests/test_ni_ref_object.cpp)
     target_include_directories(fnv64_x64_tests PRIVATE tests)
     target_link_libraries(fnv64_x64_tests PRIVATE fnv64_core)
     target_compile_features(fnv64_x64_tests PRIVATE cxx_std_17)
@@ -65,4 +67,14 @@ if(FNV64_BUILD_DIFFERENTIAL)
     target_link_libraries(fnv64_ray_port_driver PRIVATE fnv64_core)
     target_compile_features(fnv64_ray_port_driver PRIVATE cxx_std_17)
     fnv64_warnings(fnv64_ray_port_driver)
+
+    add_executable(fnv64_scrap_port_driver tests/differential/driver_scrap.cpp)
+    target_link_libraries(fnv64_scrap_port_driver PRIVATE fnv64_core)
+    target_compile_features(fnv64_scrap_port_driver PRIVATE cxx_std_17)
+    fnv64_warnings(fnv64_scrap_port_driver)
+
+    add_executable(fnv64_random_port_driver tests/differential/driver_random.cpp)
+    target_link_libraries(fnv64_random_port_driver PRIVATE fnv64_core)
+    target_compile_features(fnv64_random_port_driver PRIVATE cxx_std_17)
+    fnv64_warnings(fnv64_random_port_driver)
 endif()

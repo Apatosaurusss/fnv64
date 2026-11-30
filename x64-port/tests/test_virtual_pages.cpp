@@ -1,9 +1,13 @@
 #include "test_support.hpp"
 #include "virtual_pages.hpp"
+#include "scrap_array.hpp"
 
 #include <cstddef>
 #include <cstdint>
 #include <cstring>
+
+#define NOMINMAX
+#include <Windows.h>
 
 TEST_CASE(virtual_pages_reports_a_page_aligned_reservation)
 {
@@ -92,4 +96,58 @@ TEST_CASE(page_scratch_rejects_bad_requests)
     CHECK_EQ(heap.allocate(4096, 0), nullptr);
     CHECK_EQ(heap.allocate(4096, 3), nullptr);           // not a power of two
     CHECK_EQ(heap.allocate(64ull << 20, 4096), nullptr); // larger than the reservation
+}
+
+TEST_CASE(scrap_pointer_array_preserves_pointers_across_growth)
+{
+    PageScratch heap(64 * 1024);
+    auto* start = heap.allocate(1, 1);
+    CHECK(start != nullptr);
+    heap.deallocate(start);
+    {
+        int values[65]{};
+        ScrapPointerArray<int*> pointers(heap);
+        for (auto& value : values)
+            CHECK(pointers.push_back(&value));
+        CHECK_EQ(pointers.size(), 65u);
+        for (std::size_t i = 0; i < pointers.size(); ++i)
+            CHECK_EQ(pointers[i], &values[i]);
+    }
+    auto* reused = heap.allocate(1, 1);
+    CHECK_EQ(reused, start);
+}
+
+TEST_CASE(scrap_pointer_array_keeps_entries_when_growth_fails)
+{
+    PageScratch heap(4096);
+    ScrapPointerArray<int*> pointers(heap);
+    int values[512]{};
+    std::size_t count = 0;
+    while (count < 512 && pointers.push_back(&values[count]))
+        ++count;
+    CHECK(count > 0);
+    CHECK(count < 512);
+    CHECK_EQ(pointers.size(), count);
+    CHECK_EQ(pointers.push_back(nullptr), false);
+    for (std::size_t i = 0; i < count; ++i)
+        CHECK_EQ(pointers[i], &values[i]);
+}
+
+TEST_CASE(page_scratch_trims_capped_reservation_to_initial_commit)
+{
+    constexpr std::size_t initialCommit = 64 * 1024;
+    PageScratch heap(96 * 1024);
+    auto* block = static_cast<std::byte*>(heap.allocate(80 * 1024, 1));
+    CHECK(block != nullptr);
+    auto* tail = block + initialCommit;
+    MEMORY_BASIC_INFORMATION region{};
+    CHECK(VirtualQuery(tail, &region, sizeof(region)) != 0);
+    CHECK_EQ(region.State, MEM_COMMIT);
+
+    heap.deallocate(block);
+    CHECK(VirtualQuery(block, &region, sizeof(region)) != 0);
+    CHECK_EQ(region.State, MEM_COMMIT);
+    CHECK_EQ(region.RegionSize, initialCommit);
+    CHECK(VirtualQuery(tail, &region, sizeof(region)) != 0);
+    CHECK_EQ(region.State, MEM_RESERVE);
 }

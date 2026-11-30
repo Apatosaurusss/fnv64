@@ -1,5 +1,9 @@
 #pragma once
 
+#include "ni_pointer.hpp"
+#include "ni_ref_object.hpp"
+#include "ni_runtime_type.hpp"
+
 #include <array>
 #include <cstddef>
 #include <cstdint>
@@ -32,8 +36,10 @@ struct NifLocalTransform
     float scale;
 };
 
-struct NifSceneNode
+struct NifSceneNode : public fnv64::NiRefObject
 {
+    virtual const fnv64::NiRuntimeType& runtime_type() const noexcept { return fnv64::niNodeType; }
+
     std::uint32_t node;
     std::uint32_t nameIndex;
     std::uint32_t flags;
@@ -43,9 +49,21 @@ struct NifSceneNode
     std::vector<std::uint32_t> children;
 };
 
+struct NifFadeNode final : NifSceneNode
+{
+    const fnv64::NiRuntimeType& runtime_type() const noexcept override { return fnv64::bsFadeNodeType; }
+};
+
+struct NifSwitchNode final : NifSceneNode
+{
+    std::uint16_t switchFlags = 0;
+    std::int32_t activeChild = -1;
+    const fnv64::NiRuntimeType& runtime_type() const noexcept override { return fnv64::niSwitchNodeType; }
+};
+
 struct NifSceneLinks
 {
-    std::vector<NifSceneNode> nodes;
+    std::vector<NiPointer<NifSceneNode>> nodes;
     std::string error;
     std::vector<std::uint32_t> roots;
 };
@@ -57,7 +75,7 @@ struct NifWorldTransform
     bool rooted = true;
 };
 
-// Inspect plain NiNode blocks in Bethesda stream versions 28 through 34.
+// Inspect supported NiNode subclasses in Bethesda stream versions 28 through 34.
 NifSceneLinks read_nif_node_links(const std::vector<std::uint8_t>& bytes, const NifIndex& index);
 NifWorldTransform nif_node_world_transform(const NifSceneLinks& scene, std::uint32_t node);
 

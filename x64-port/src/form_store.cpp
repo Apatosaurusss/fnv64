@@ -29,10 +29,10 @@ FormHandle FormStore::add(FormId id, void* form)
     }
 
     std::size_t index;
-    if (!free_slots_.empty())
+    const bool reuse = !free_slots_.empty();
+    if (reuse)
     {
         index = free_slots_.back();
-        free_slots_.pop_back();
     }
     else
     {
@@ -43,11 +43,23 @@ FormHandle FormStore::add(FormId id, void* form)
         slots_.emplace_back();
     }
 
+    try
+    {
+        by_id_.emplace(id, index);
+    }
+    catch (...)
+    {
+        if (!reuse)
+            slots_.pop_back();
+        throw;
+    }
+    if (reuse)
+        free_slots_.pop_back();
+
     auto& slot = slots_[index];
     slot.id = id;
     slot.form = form;
     slot.live = true;
-    by_id_.emplace(id, index);
     return make_handle(index, slot.generation);
 }
 
@@ -62,18 +74,19 @@ bool FormStore::remove(FormHandle handle)
     if (!slot.live || slot.generation != handle_generation(handle))
         return false;
 
+    // Reserve the free-list entry before changing the live slot or ID map.
+    const bool retire = slot.generation == std::numeric_limits<std::uint8_t>::max();
+    if (!retire)
+        free_slots_.push_back(index);
     by_id_.erase(slot.id);
     slot.live = false;
     slot.form = nullptr;
     slot.id = 0;
     // Retire the slot instead of wrapping: an old handle must never become valid again.
-    if (slot.generation == std::numeric_limits<std::uint8_t>::max())
+    if (retire)
         slot.generation = 0;
     else
-    {
         ++slot.generation;
-        free_slots_.push_back(index);
-    }
     return true;
 }
 

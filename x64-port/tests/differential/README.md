@@ -60,3 +60,36 @@ the 3,046 cases came out identical (`worst relative error 0`). Two things it mus
 - `hit` is only written when the intersection succeeds. On a miss the reference leaves the caller's `NiPoint3`
   untouched, so those bytes are indeterminate there and only `u`, `v` and `t` are meaningful.
 - `u`, `v` and `t` **are** written before each early return, so they are compared on misses too.
+
+## Scrap heap allocation and release
+
+Run these from the repository root. The script compiles the unmodified bodies at
+0x00aa54a0 and 0x00aa5610 with MSVC 2008 SP1. The driver supplies the initial
+reservation and the manager's two OS page operations.
+
+```powershell
+./x64-port/tests/differential/build_scrap_reference.ps1
+cmake -S x64-port -B x64-port/build -A x64 -DFNV64_BUILD_DIFFERENTIAL=ON
+cmake --build x64-port/build --config Release --target fnv64_scrap_port_driver
+./x64-port/build/scrap-differential/scrap_ref.exe
+./x64-port/build/Release/fnv64_scrap_port_driver.exe
+```
+
+The two drivers should exit zero and print the same four lines. The comparison
+covers live data after an out-of-order free, reuse after tail rewind, and the
+committed extent going from 512 KiB to 256 KiB to 128 KiB and back to 512 KiB.
+The x86 driver reads the reference's commit cursor. The x64 driver queries
+Windows for the committed region.
+
+## Seeded BSRandom
+
+Run `./x64-port/tests/differential/check_random.ps1` from PowerShell. Pass
+`-CMake <path>` or `-CompilerRoot <path>` if the defaults are unavailable.
+The command builds both drivers and checks all 21,137 rows, including 512
+rows of interleaved shared generator calls and 3,125 rows covering signed
+unit and angle draws. The reference driver uses the original constructor,
+seed routine, bounded overload, unit float, and boolean routines. The twist
+words at 0x011ac3b0 and the unbounded wrapper at 0x00476be0 were verified in
+the installed GOG executable. The ranged float comparison executes the x87
+instruction sequence observed at 0x00476b90 on the reference side. Float
+results are compared by their 32-bit representation.

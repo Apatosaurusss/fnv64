@@ -17,7 +17,7 @@ The compiler and linker are MSVC's x64 `cl.exe` and `link.exe`. CMake rejects a 
 
 ## Reproducible launch and diagnostics
 
-The launcher checks the Data directory, scans it, then indexes the first BSA archive it finds. It appends the exact launch and results under the repository's ignored `logs/` directory:
+The launcher scans the Data directory, loads settings from `FalloutNV.esm` when present, then indexes the first BSA archive it finds. It appends the exact launch and results under the repository's ignored `logs/` directory:
 
 ```powershell
 ./x64-port/launch.ps1
@@ -30,7 +30,7 @@ Run `x64-port/build/Release/fnv64_x64.exe --check-crash-dump` from the repositor
 
 For direct archive inspection, use `fnv64_x64.exe --inspect-bsa <archive.bsa>`, `--check-bsa <archive.bsa>`, `--list-bsa <archive.bsa>`, or `--read-bsa-entry <archive.bsa> <entry-path>`.
 
-Use `fnv64_x64.exe --inspect-nif-entry <archive.bsa> <entry-path> [decimal-node-block]` to index the block types, ranges, and root references of a NIF mesh or KF animation. This reader supports little-endian Gamebryo 20.2.0.7 with user version 11 and Bethesda versions 21–102. For Bethesda versions 28–34, it checks plain `NiNode` links and validates `NiControllerSequence` track references. Give a rooted plain node's block index to print local and world transforms; world composition follows the reference `NiTransform` math and inherits parent transforms when flag bit 9 is set. It rejects cycles and ambiguous plain-node parents. If the chain does not reach a file root, only the local transform is available. It does not compose through other NIF object classes. [NIF format schema](https://github.com/niftools/nifxml/blob/develop/nif.xml)
+Use `fnv64_x64.exe --inspect-nif-entry <archive.bsa> <entry-path> [decimal-node-block]` to index the block types, ranges, and root references of a NIF mesh or KF animation. This reader supports little-endian Gamebryo 20.2.0.7 with user version 11 and Bethesda versions 21–102. For Bethesda versions 28–34, it checks `NiNode`, `BSFadeNode`, and `NiSwitchNode` links and validates `NiControllerSequence` track references. Give a supported node's block index to print its type chain and transforms; world composition follows the reference `NiTransform` math and inherits parent transforms when flag bit 9 is set. It rejects cycles and ambiguous parents. If the chain does not reach a file root, only the local transform is available. It does not compose through other NIF object classes. [NIF format schema](https://github.com/niftools/nifxml/blob/develop/nif.xml)
 
 Use `fnv64_x64.exe --inspect-plugin <plugin>` to read TES4 metadata and `fnv64_x64.exe --index-plugin <plugin> [hex-form-id]` to count records and groups or locate records by file-local FormID. The index reports stored payload sizes and offsets. FormIDs retain the plugin's own master numbering.
 
@@ -39,6 +39,10 @@ Use `fnv64_x64.exe --read-plugin-record <plugin> <hex-form-id>` to report the de
 Use `fnv64_x64.exe --resolve-plugin-form <hex-form-id> <plugins-in-order...>` to translate a record ID from the last plugin into the supplied order. Put the base game first and each master before its dependents. The command checks dependency names and resolves the ID without loading record payloads.
 
 Use `fnv64_x64.exe --find-loaded-form <hex-form-id> <plugins-in-order...>` to list matching records for an ID in that order. The final match is marked as the winner. The command reports record locations and leaves payloads on disk.
+
+Use `fnv64_x64.exe --index-loaded-forms <hex-form-id> <plugins-in-order...>` to build a native registry of winning record headers for that order. It reports the number of distinct resolved IDs and decodes the requested winner's payload. For GMST records, it prints the typed value.
+
+Use `--check-plugin-settings <plugin>` to check every GMST payload in one plugin, or `--find-loaded-setting <key> <plugins-in-order...>` to query the final typed setting value and the plugin that supplied it.
 
 Use `fnv64_x64.exe --inspect-save <save.fos> [decimal-table-index]` to inspect a version 48 PC save with the 64-byte language field. It reports the plugin count, FormID table offset and count, and optionally a single FormID by zero-based index. See the [save format research](https://github.com/nrnelson/fnv-save-explorer#the-fos-format-validated-against-real-new-vegas-saves).
 
@@ -51,6 +55,14 @@ Use `fnv64_x64.exe --find-save-changes <save.fos> <hex-form-id>` to find change-
 Use `fnv64_x64.exe --remap-save-form <save.fos> <hex-form-id> <active-plugin-names...>` to map a full FormID from the save into a supplied order of plugin filenames. The command preserves IDs created in the save and reports a missing plugin as an error.
 
 Use `--pack-save-ref <hex-map-value>` to encode a one-based table index, null, or a created FormID into three bytes. Use `--resolve-save-ref <save.fos> <hex-reference>` to resolve those bytes in the save's plugin order. The inspector resolves the saved table directly. Live lookups in the original engine can also consult its form registry.
+
+Use `--find-save-ref-record <save.fos> <hex-reference> <plugins-in-order...>` to resolve a packed save reference and find its winning plugin record in an explicitly supplied active order. Null and save-created references have no plugin record.
+
+Use `--read-save-changes <save.fos> <hex-form-id> [active-plugin-names...]` to inspect saved change payloads. For faction changes, it decodes the supported fields and resolves reaction targets. If you supply an active plugin order, it also remaps the targets into that order.
+
+Use `--restore-save-faction <save.fos> <hex-form-id> <plugins-in-order...>` to apply supported faction changes to the winning plugin faction's in-memory state. It requires the active order to include plugins referenced by the faction's saved reaction targets.
+
+Use `--verify-save-factions <save.fos>` to decode and re-encode every faction change in memory and compare it with the original bytes.
 
 Use `--check-virtual-pages` to check the x64 page allocator. It reserves slightly over 4 GiB of virtual address space and commits only two pages. It checks that the high page can be decommitted and recommitted without affecting the low page.
 

@@ -72,17 +72,6 @@ void* PageScratch::allocate(std::size_t bytes, std::size_t alignment) noexcept
         return nullptr;
     const auto offset = used_ + padding;
     const auto end = offset + bytes;
-    if (end > committed_)
-    {
-        const auto initial = std::max(scratchInitialCommit, page);
-        auto commitEnd = committed_ ? committed_ : std::min(initial, capacity);
-        // ScrapHeap::Allocate (0x00aa54a0) grows committed space geometrically.
-        while (commitEnd < end)
-            commitEnd += std::min(commitEnd, capacity - commitEnd);
-        if (!pages_.commit(committed_, commitEnd - committed_))
-            return nullptr;
-        committed_ = commitEnd;
-    }
     auto* addressOut = pages_.base_ + offset;
     try
     {
@@ -92,12 +81,28 @@ void* PageScratch::allocate(std::size_t bytes, std::size_t alignment) noexcept
     {
         return nullptr;
     }
+    if (end > committed_)
+    {
+        const auto initial = std::max(scratchInitialCommit, page);
+        auto commitEnd = committed_ ? committed_ : std::min(initial, capacity);
+        // ScrapHeap::Allocate (0x00aa54a0) grows committed space geometrically.
+        while (commitEnd < end)
+            commitEnd += std::min(commitEnd, capacity - commitEnd);
+        if (!pages_.commit(committed_, commitEnd - committed_))
+        {
+            allocations_.pop_back();
+            return nullptr;
+        }
+        committed_ = commitEnd;
+    }
     used_ = end;
     return addressOut;
 }
 
 void PageScratch::deallocate(void* memory) noexcept
 {
+    if (!memory)
+        return;
     const auto allocation = std::find_if(allocations_.rbegin(), allocations_.rend(),
         [memory](const auto& entry) { return entry.address == memory; });
     if (allocation == allocations_.rend() || allocation->released)
@@ -112,7 +117,10 @@ void PageScratch::deallocate(void* memory) noexcept
     if (committed_ > scratchInitialCommit && committed_ - used_ > half)
     {
         const auto page = pages_.page_size();
-        const auto release = half - half % page;
+        // A reservation capped between growth steps can produce a non-power-of-two
+        // extent. Preserve the reference's initial committed floor when trimming it.
+        const auto releasable = std::min(half, committed_ - scratchInitialCommit);
+        const auto release = releasable - releasable % page;
         const auto retained = committed_ - release;
         if (release != 0 && pages_.decommit(retained, release))
             committed_ = retained;

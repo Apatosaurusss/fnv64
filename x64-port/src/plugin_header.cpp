@@ -1,4 +1,5 @@
 #include "plugin_header.hpp"
+#include <deque>
 #include "read_only_file.hpp"
 #include "zlib_decode.hpp"
 
@@ -184,7 +185,7 @@ PluginHeaderResult read_plugin_header(const std::string& path)
     return decode_header(input);
 }
 
-PluginIndex index_plugin(const std::string& path)
+static PluginIndex index_plugin_file(ReadOnlyFile& input)
 {
     PluginIndex result;
     const auto reject = [&result](const std::string& reason, PluginOffset offset) {
@@ -194,7 +195,6 @@ PluginIndex index_plugin(const std::string& path)
         return std::move(result);
     };
 
-    ReadOnlyFile input(std::filesystem::u8path(path));
     if (!input)
         return reject("Cannot open or size plugin", 0);
     const auto fileSize = input.size();
@@ -253,11 +253,16 @@ PluginIndex index_plugin(const std::string& path)
     return result;
 }
 
-PluginPayload read_plugin_record(const std::string& path, const PluginRecord& record)
+PluginIndex index_plugin(const std::string& path)
+{
+    ReadOnlyFile input(std::filesystem::u8path(path));
+    return index_plugin_file(input);
+}
+
+static PluginPayload read_plugin_record_file(ReadOnlyFile& input, const PluginRecord& record)
 {
     constexpr std::uint32_t compressedFlag = 0x00040000u;
     constexpr std::uint32_t maximumPayloadSize = 128u * 1024u * 1024u;
-    ReadOnlyFile input(std::filesystem::u8path(path));
     if (!input)
         return {{}, "Cannot open or size plugin"};
     const auto fileSize = input.size();
@@ -287,6 +292,12 @@ PluginPayload read_plugin_record(const std::string& path, const PluginRecord& re
         return {{}, "Invalid compressed record or decoded size mismatch"};
     decoded.resize(decodedSize);
     return {std::move(decoded), {}};
+}
+
+PluginPayload read_plugin_record(const std::string& path, const PluginRecord& record)
+{
+    ReadOnlyFile input(std::filesystem::u8path(path));
+    return read_plugin_record_file(input, record);
 }
 
 namespace
@@ -392,4 +403,230 @@ LoadedFormLookup find_loaded_form(const std::vector<std::string>& paths, FormId 
         });
     }
     return result;
+}
+
+namespace
+{
+struct RegisteredRecord
+{
+    std::size_t source;
+    PluginRecord record;
+};
+struct LoadedRecordIndex
+{
+    PluginOrder order;
+    std::deque<RegisteredRecord> records;
+    FormStore registry;
+
+    const RegisteredRecord* find(FormId id) const
+    {
+        const auto handle = registry.find(id);
+        return handle ? static_cast<const RegisteredRecord*>(registry.get(*handle)) : nullptr;
+    }
+};
+
+std::string populate_loaded_records(const std::vector<std::string>& paths, LoadedRecordIndex& loaded)
+{
+    if (paths.empty() || paths.size() > maxPlugins)
+        return orderError;
+    auto& [order, records, registry] = loaded;
+    for (std::size_t slot = 0; slot < paths.size(); ++slot)
+    {
+        const auto index = index_plugin(paths[slot]);
+        if (!index.error.empty())
+            return paths[slot] + ": " + index.error;
+        auto error = order.add(paths[slot], index.metadata);
+        if (!error.empty())
+            return error;
+
+        for (const auto& record : index.records)
+        {
+            const auto id = order.resolve(slot, record.formId);
+            if (const auto handle = registry.find(id))
+            {
+                auto& current = *static_cast<RegisteredRecord*>(registry.get(*handle));
+                if (current.source != slot || current.record.payloadOffset < record.payloadOffset)
+                    current = {slot, record};
+                continue;
+            }
+            records.push_back({slot, record});
+            if (registry.add(id, &records.back()) == kInvalidHandle)
+                return "Loaded form registry exhausted its handle slots";
+        }
+    }
+    return {};
+}
+}
+
+LoadedFormRegistryResult index_loaded_forms(const std::vector<std::string>& paths, FormId requested)
+{
+    LoadedRecordIndex loaded;
+    auto error = populate_loaded_records(paths, loaded);
+    if (!error.empty())
+        return {0, {}, std::move(error)};
+    LoadedFormRegistryResult result;
+    result.liveCount = loaded.registry.size();
+    if (const auto* entry = loaded.find(requested))
+    {
+        result.winner = LoadedFormMatch{loaded.order.name(entry->source), entry->record};
+        result.winnerSource = entry->source;
+    }
+    return result;
+}
+
+LoadedFaction load_plugin_faction(const std::vector<std::string>& paths, FormId id)
+{
+    LoadedRecordIndex loaded;
+    auto error = populate_loaded_records(paths, loaded);
+    if (!error.empty())
+        return {{}, 0, std::move(error)};
+    const auto* entry = loaded.find(id);
+    if (!entry)
+        return {{}, 0, "Faction FormID is absent from the active order"};
+    const auto& record = entry->record;
+    if (std::string_view(record.type.data(), record.type.size()) != "FACT")
+        return {{}, 0, "Winning plugin record is not a faction"};
+    const auto payload = read_plugin_record(paths[entry->source], record);
+    if (!payload.error.empty())
+        return {{}, 0, payload.error};
+    auto faction = decode_plugin_faction(payload.bytes);
+    if (!faction.error.empty())
+        return {{}, 0, std::move(faction.error)};
+
+    for (auto& reaction : faction.reactions)
+        if (reaction.target != 0)
+            reaction.target = loaded.order.resolve(entry->source, reaction.target);
+    // TESReactionForm::InitItem discards plugin reactions whose target cannot be found.
+    auto& reactions = faction.reactions;
+    reactions.erase(std::remove_if(reactions.begin(), reactions.end(), [&loaded](const auto& reaction) {
+        return reaction.target == 0 || !loaded.find(reaction.target);
+    }), reactions.end());
+    return {std::move(faction), record.flags, {}};
+}
+
+FactionRecord decode_plugin_faction(const std::vector<std::uint8_t>& payload)
+{
+    const auto index = index_plugin_subrecords(payload);
+    if (!index.error.empty())
+        return {{}, {}, index.error};
+    FactionRecord result;
+    // TESFaction::Load (0x005fcb70) appends XNAM entries in file order.
+    for (const auto& field : index.fields)
+    {
+        const std::string_view tag(field.type.data(), field.type.size());
+        if (tag == "DATA")
+        {
+            if (field.payloadSize != 4)
+                return {{}, {}, "Unsupported FACT DATA width"};
+            result.factionFlags = read_u32(payload.data() + field.payloadOffset);
+        }
+        else if (tag == "XNAM")
+        {
+            if (field.payloadSize != 12)
+                return {{}, {}, "Invalid FACT XNAM width"};
+            const auto* data = payload.data() + field.payloadOffset;
+            FactionReaction entry{read_u32(data), 0, 0};
+            const auto reaction = read_u32(data + 4);
+            const auto fight = read_u32(data + 8);
+            std::memcpy(&entry.reaction, &reaction, sizeof(reaction));
+            std::memcpy(&entry.fightReaction, &fight, sizeof(fight));
+            result.reactions.push_back(entry);
+        }
+    }
+    return result;
+}
+
+LoadedGameSettings load_game_settings(const std::vector<std::string>& paths)
+{
+    if (paths.empty() || paths.size() > maxPlugins)
+        return {{}, orderError};
+    PluginOrder order;
+    LoadedGameSettings result;
+    for (std::size_t slot = 0; slot < paths.size(); ++slot)
+    {
+        const auto& path = paths[slot];
+        ReadOnlyFile input(std::filesystem::u8path(path));
+        const auto index = index_plugin_file(input);
+        if (!index.error.empty())
+            return {{}, path + ": " + index.error};
+        const auto error = order.add(path, index.metadata);
+        if (!error.empty())
+            return {{}, error};
+        std::vector<const PluginRecord*> settings;
+        for (const auto& record : index.records)
+            if (std::string_view(record.type.data(), record.type.size()) == "GMST")
+                settings.push_back(&record);
+        std::sort(settings.begin(), settings.end(), [](const auto* left, const auto* right) {
+            return left->payloadOffset < right->payloadOffset;
+        });
+        for (const auto* record : settings)
+        {
+            const auto payload = read_plugin_record_file(input, *record);
+            if (!payload.error.empty())
+                return {{}, path + ": " + payload.error};
+            auto setting = decode_game_setting(payload.bytes);
+            if (!setting.error.empty())
+                return {{}, path + ": " + setting.error};
+            result.entries.insert_or_assign(std::move(setting.key),
+                LoadedGameSettings::Entry{std::move(setting.value), order.name(slot)});
+        }
+    }
+    return result;
+}
+
+GameSettingRecord decode_game_setting(const std::vector<std::uint8_t>& payload)
+{
+    const auto fields = index_plugin_subrecords(payload);
+    if (!fields.error.empty())
+        return {{}, {}, fields.error};
+    const auto is_tag = [](const PluginSubrecord& field, std::string_view tag) {
+        return std::string_view(field.type.data(), field.type.size()) == tag;
+    };
+    if (fields.fields.size() != 2 || !is_tag(fields.fields[0], "EDID") || !is_tag(fields.fields[1], "DATA"))
+        return {{}, {}, "Expected GMST EDID followed by DATA"};
+
+    const auto read_text = [&payload](const PluginSubrecord& field) -> std::optional<std::string> {
+        if (field.payloadSize == 0)
+            return std::nullopt;
+        const auto* text = reinterpret_cast<const char*>(payload.data() + field.payloadOffset);
+        const auto* nul = std::memchr(text, 0, field.payloadSize);
+        if (nul != text + field.payloadSize - 1)
+            return std::nullopt;
+        return std::string(text, field.payloadSize - 1);
+    };
+    auto key = read_text(fields.fields[0]);
+    if (!key || key->empty())
+        return {{}, {}, "Invalid GMST key"};
+    const auto& data = fields.fields[1];
+    // GameSettingCollection::ReadSetting (0x004f8860), types 3, 5, and 6.
+    switch (key->front())
+    {
+    case 'i':
+    case 'f':
+    {
+        if (data.payloadSize != 4)
+            return {{}, {}, "Invalid GMST numeric value size"};
+        const auto bits = read_u32(payload.data() + data.payloadOffset);
+        if (key->front() == 'i')
+        {
+            std::int32_t value{};
+            std::memcpy(&value, &bits, sizeof(value));
+            return {std::move(*key), value, {}};
+        }
+        float value{};
+        static_assert(sizeof(value) == sizeof(bits));
+        std::memcpy(&value, &bits, sizeof(value));
+        return {std::move(*key), value, {}};
+    }
+    case 's':
+    case 'S':
+    {
+        auto value = read_text(data);
+        if (!value)
+            return {{}, {}, "Invalid GMST string value"};
+        return {std::move(*key), std::move(*value), {}};
+    }
+    default:
+        return {{}, {}, "Unsupported GMST key type"};
+    }
 }

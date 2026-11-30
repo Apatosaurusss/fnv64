@@ -3,10 +3,13 @@
 #include <cstdint>
 #include <array>
 #include <cstddef>
+#include <optional>
 #include <string>
+#include <variant>
+#include <unordered_map>
 #include <vector>
 
-using FormId = std::uint32_t;
+#include "form_store.hpp"
 using PluginOffset = std::uint64_t;
 
 struct PluginMaster
@@ -80,6 +83,56 @@ struct PluginSubrecordIndex
 // Offsets are relative to the decoded payload.
 PluginSubrecordIndex index_plugin_subrecords(const std::vector<std::uint8_t>& payload);
 
+using GameSettingValue = std::variant<std::int32_t, float, std::string>;
+
+struct GameSettingRecord
+{
+    std::string key;
+    GameSettingValue value;
+    std::string error;
+};
+
+GameSettingRecord decode_game_setting(const std::vector<std::uint8_t>& payload);
+
+struct LoadedGameSettings
+{
+    struct Entry
+    {
+        GameSettingValue value;
+        std::string source;
+    };
+    std::unordered_map<std::string, Entry> entries;
+    std::string error;
+};
+
+LoadedGameSettings load_game_settings(const std::vector<std::string>& paths);
+
+struct FactionReaction
+{
+    FormId target;
+    std::int32_t reaction;
+    std::int32_t fightReaction;
+};
+
+struct FactionRecord
+{
+    std::optional<std::uint32_t> factionFlags;
+    // Targets use the source plugin's FormID numbering.
+    std::vector<FactionReaction> reactions;
+    std::string error;
+};
+
+FactionRecord decode_plugin_faction(const std::vector<std::uint8_t>& payload);
+
+struct LoadedFaction
+{
+    FactionRecord faction;
+    std::uint32_t formFlags = 0;
+    std::string error;
+};
+
+LoadedFaction load_plugin_faction(const std::vector<std::string>& paths, FormId id);
+
 static_assert(sizeof(FormId) == 4, "Plugin FormIDs remain 32-bit serialized identifiers");
 
 struct PluginFormResolution
@@ -106,3 +159,13 @@ struct LoadedFormLookup
 };
 
 LoadedFormLookup find_loaded_form(const std::vector<std::string>& paths, FormId loadOrderId);
+
+struct LoadedFormRegistryResult
+{
+    std::size_t liveCount = 0;
+    std::optional<LoadedFormMatch> winner;
+    std::string error;
+    std::size_t winnerSource = 0;
+};
+
+LoadedFormRegistryResult index_loaded_forms(const std::vector<std::string>& paths, FormId requested);

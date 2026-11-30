@@ -1,6 +1,119 @@
 #include "save_index.hpp"
 #include "test_support.hpp"
 
+TEST_CASE(saved_faction_reactions_round_trip_original_four_byte_count)
+{
+    SaveChangePayload change{};
+    change.header.type = kFactionChangeType;
+    change.header.changeFlags = 4;
+    change.bytes = {6, 0, 0, 0, '|', 0, 0, 1, '|', 1, 0, 0, 0, '|', 2, 0, 0, 0, '|'};
+    const auto decoded = decode_saved_faction_change(change);
+    CHECK(decoded.error.empty());
+    CHECK_EQ(decoded.reactionCountWidth, 4u);
+    const auto encoded = reencode_saved_faction_reactions(*decoded.reactions, decoded.reactionCountWidth);
+    CHECK(encoded && *encoded == change.bytes);
+    CHECK(!reencode_saved_faction_reactions(*decoded.reactions, 3));
+}
+
+TEST_CASE(saved_form_batch_remaps_order_and_preserves_null_and_created_ids)
+{
+    SaveIndex save;
+    save.plugins = {"base.esm", "addon.esm", "missing.esp"};
+    const auto result = remap_save_forms(save, {"ADDON.ESM", "BASE.ESM"},
+        {0, 0x00000801u, 0x01000456u, 0xff000002u, 0x00000801u});
+    CHECK(result.error.empty());
+    CHECK((result.formIds == std::vector<FormId>{0, 0x01000801u, 0x00000456u, 0xff000002u, 0x01000801u}));
+    const auto missing = remap_save_forms(save, {"base.esm"}, {0x00000801u, 0x02000001u});
+    CHECK(!missing.error.empty());
+    CHECK(missing.formIds.empty());
+}
+
+TEST_CASE(saved_faction_change_decodes_flag_and_crime_fields)
+{
+    SaveChangePayload change{};
+    change.header.type = kFactionChangeType;
+    change.header.changeFlags = 0x80000007u;
+    change.bytes = {0x21, 0, 0, 0x40, '|', 0, '|', 0x42, 0, 0, 0, '|',
+                    7, 0, 0, 0, '|', 0xff, 0xff, 0xff, 0xff, '|'};
+    const auto decoded = decode_saved_faction_change(change);
+    CHECK(decoded.error.empty());
+    CHECK_EQ(decoded.baseFlagBits.value(), 0x40000020u);
+    CHECK(decoded.reactions->empty());
+    CHECK_EQ(decoded.factionFlags.value(), 0x42u);
+    CHECK_EQ(decoded.crimeCounts.value()[0], 7);
+    CHECK_EQ(decoded.crimeCounts.value()[1], -1);
+    CHECK_EQ(decoded.rawBaseFlags.value(), 0x40000021u);
+    const auto encoded = reencode_saved_faction_change(decoded);
+    CHECK(encoded && *encoded == change.bytes);
+    change.bytes.back() = 0;
+    CHECK(!decode_saved_faction_change(change).error.empty());
+}
+
+TEST_CASE(saved_faction_reactions_preserve_packed_ids_and_list_order)
+{
+    SaveChangePayload change{};
+    change.header.changeFlags = 4;
+    change.bytes = {8, '|', 0, 0, 1, '|', 0xfe, 0xff, 0xff, 0xff, '|', 3, 0, 0, 0, '|',
+                       0x80, 0, 2, '|', 5, 0, 0, 0, '|', 0xff, 0xff, 0xff, 0xff, '|'};
+    std::size_t cursor = 0;
+    const auto decoded = read_saved_faction_reactions(change, cursor);
+    CHECK(decoded.error.empty());
+    CHECK(decoded.reactions.has_value());
+    CHECK_EQ(decoded.reactions->size(), 2u);
+    CHECK_EQ(cursor, change.bytes.size());
+    CHECK(((*decoded.reactions)[0].target == PackedSaveRef{0x80, 0, 2}));
+    CHECK_EQ((*decoded.reactions)[0].fightReaction, -1);
+    CHECK_EQ((*decoded.reactions)[1].reaction, -2);
+
+    change.bytes.pop_back();
+    cursor = 0;
+    CHECK(!read_saved_faction_reactions(change, cursor).error.empty());
+    CHECK_EQ(cursor, 0u);
+}
+
+TEST_CASE(saved_element_counts_decode_all_three_widths)
+{
+    SaveChangePayload change{};
+    change.bytes = {0xfc, '|', 0x01, 0x01, '|', 0x02, 0x00, 0x01, 0x00, '|', 0x03, 0x02};
+    std::size_t cursor = 0;
+    CHECK_EQ(read_saved_element_count(change, cursor).value(), 63u);
+    CHECK_EQ(read_saved_element_count(change, cursor).value(), 64u);
+    CHECK_EQ(read_saved_element_count(change, cursor).value(), 16384u);
+    CHECK_EQ(cursor, 10u);
+    CHECK(!read_saved_element_count(change, cursor));
+    CHECK_EQ(cursor, 10u);
+    ++cursor;
+    CHECK(!read_saved_element_count(change, cursor));
+    CHECK_EQ(cursor, 11u);
+}
+
+TEST_CASE(saved_base_form_flags_keep_unrelated_bits)
+{
+    SaveChangePayload change{};
+    change.header.changeFlags = 1;
+    change.bytes = {0xff, 0x00, 0x28, 0x00, 0x40, '|'};
+    std::size_t cursor = 1;
+    std::uint32_t flags = 0xffffffffu;
+    CHECK(apply_saved_base_form_flags(change, cursor, false, flags));
+    CHECK_EQ(flags, 0xfffffbdfu);
+    CHECK_EQ(cursor, 6u);
+
+    cursor = 1;
+    flags = 0;
+    CHECK(apply_saved_base_form_flags(change, cursor, true, flags));
+    CHECK_EQ(flags, 0x00002800u);
+    CHECK_EQ(cursor, 6u);
+
+    cursor = 2;
+    CHECK_EQ(apply_saved_base_form_flags(change, cursor, true, flags), false);
+    CHECK_EQ(flags, 0x00002800u);
+    CHECK_EQ(cursor, 2u);
+    change.header.changeFlags = 0;
+    CHECK(apply_saved_base_form_flags(change, cursor, true, flags));
+    CHECK_EQ(cursor, 2u);
+}
+
+
 #include <array>
 #include <cstdint>
 

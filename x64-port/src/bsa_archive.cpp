@@ -1,4 +1,5 @@
 #include "bsa_header.hpp"
+#include "bsa_hash.hpp"
 #include "read_only_file.hpp"
 #include "zlib_decode.hpp"
 
@@ -61,6 +62,7 @@ BsaArchiveResult index_bsa_archive(const std::string& path)
     {
         std::uint32_t count;
         std::uint32_t dataOffset;
+        std::uint64_t nameHash;
     };
     std::vector<FolderRecord> folders;
     folders.reserve(result.info.directoryCount);
@@ -77,11 +79,12 @@ BsaArchiveResult index_bsa_archive(const std::string& path)
             result.error = "Truncated BSA folder table";
             return result;
         }
-        folders.push_back({read_u32(record.data(), 8), read_u32(record.data(), 12)});
+        const auto hash = std::uint64_t{read_u32(record.data(), 0)} |
+                          (std::uint64_t{read_u32(record.data(), 4)} << 32);
+        folders.push_back({read_u32(record.data(), 8), read_u32(record.data(), 12), hash});
     }
 
-    std::vector<std::string> directoryNames;
-    directoryNames.reserve(folders.size());
+    result.directories.reserve(folders.size());
     std::vector<std::vector<std::uint8_t>> fileRecords(folders.size());
     std::uint64_t totalFiles = 0;
     std::uint64_t fileNameTableOffset = tableStart + tableBytes;
@@ -119,7 +122,8 @@ BsaArchiveResult index_bsa_archive(const std::string& path)
             while (!directoryName.empty() && directoryName.back() == '\0')
                 directoryName.pop_back();
         }
-        directoryNames.push_back(std::move(directoryName));
+        result.directories.push_back({std::move(directoryName), folders[i].nameHash,
+                                      static_cast<std::size_t>(totalFiles), folders[i].count});
         const auto recordBytes = static_cast<std::uint64_t>(folders[i].count) * kRecordSize;
         if (recordBytes > fileSize - input.position())
         {
@@ -181,9 +185,11 @@ BsaArchiveResult index_bsa_archive(const std::string& path)
             fileNames.emplace_back(begin, end);
             cursor = static_cast<std::size_t>(end - names.begin()) + 1;
         }
-        if (cursor != names.size())
+        // Retail Fallout - Voices1.bsa pads the declared table with NUL bytes.
+        if (std::any_of(names.begin() + static_cast<std::ptrdiff_t>(cursor), names.end(),
+                        [](auto byte) { return byte != 0; }))
         {
-            result.error = "BSA filename table contains bytes beyond its file names";
+            result.error = "BSA filename table contains nonzero bytes beyond its file names";
             return result;
         }
     }
@@ -200,6 +206,12 @@ BsaArchiveResult index_bsa_archive(const std::string& path)
             const bool compressed = ((result.info.archiveFlags & kCompressedByDefault) != 0) !=
                                     ((sizeAndFlags & kCompressionToggle) != 0);
             const auto dataOffset = read_u32(record, 12);
+            if (dataOffset < fileNameTableOffset + result.info.fileNamesLength)
+            {
+                result.error = "BSA file data overlaps archive metadata";
+                result.files.clear();
+                return result;
+            }
             if (dataOffset > fileSize || storedSize > fileSize - dataOffset)
             {
                 result.error = "BSA file data range exceeds archive size";
@@ -208,20 +220,58 @@ BsaArchiveResult index_bsa_archive(const std::string& path)
             }
 
             std::string filePath;
-            if (!directoryNames[directory].empty())
+            if (!result.directories[directory].name.empty())
             {
-                filePath = directoryNames[directory];
+                filePath = result.directories[directory].name;
                 filePath.push_back('\\');
             }
             filePath += (result.info.archiveFlags & kFileNamesFlag)
                             ? fileNames[nameIndex]
                             : "<name-unavailable-" + std::to_string(nameIndex) + ">";
-            result.files.push_back({std::move(filePath), storedSize, dataOffset, compressed});
+            const auto nameHash = std::uint64_t{read_u32(record, 0)} |
+                                  (std::uint64_t{read_u32(record, 4)} << 32);
+            result.files.push_back({std::move(filePath), storedSize, dataOffset, compressed, nameHash});
         }
     }
 
     result.valid = true;
     return result;
+}
+
+const BsaFileEntry* find_bsa_entry(const BsaArchiveResult& archive, std::string_view path)
+{
+    if (!archive.valid)
+        return nullptr;
+    const auto separator = path.find_last_of('\\');
+    const auto directoryName = separator == std::string_view::npos ? std::string_view{} : path.substr(0, separator);
+    const auto directoryHash = bsa_folder_hash(directoryName);
+    const auto fileHash = bsa_file_hash(path);
+    const auto same_name = [](std::string_view left, std::string_view right) {
+        const auto lower = [](char c) { return c >= 'A' && c <= 'Z' ? c + ('a' - 'A') : c; };
+        return std::equal(left.begin(), left.end(), right.begin(), right.end(),
+            [&](char a, char b) { return lower(a) == lower(b); });
+    };
+    const BsaFileEntry* caseMatch = nullptr;
+    for (const auto& directory : archive.directories)
+    {
+        if (directory.nameHash != directoryHash || !same_name(directory.name, directoryName))
+            continue;
+        if (directory.firstFile > archive.files.size() ||
+            directory.fileCount > archive.files.size() - directory.firstFile)
+            continue;
+        for (std::size_t i = 0; i < directory.fileCount; ++i)
+        {
+            const auto& entry = archive.files[directory.firstFile + i];
+            if (entry.nameHash == fileHash && entry.path == path)
+                return &entry;
+            if (entry.nameHash == fileHash && !caseMatch && same_name(entry.path, path))
+                caseMatch = &entry;
+        }
+    }
+    // Preserve named lookup for archives with missing or inconsistent hashes.
+    const auto found = std::find_if(archive.files.begin(), archive.files.end(),
+        [path](const auto& entry) { return entry.path == path; });
+    return found == archive.files.end() ? caseMatch : &*found;
 }
 
 BsaReadResult read_bsa_entry(const std::string& archivePath, const BsaHeaderInfo& info, const BsaFileEntry& entry)

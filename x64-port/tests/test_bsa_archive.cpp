@@ -1,4 +1,5 @@
 #include "bsa_header.hpp"
+#include "bsa_hash.hpp"
 #include "test_support.hpp"
 
 #include <chrono>
@@ -61,10 +62,14 @@ TEST_CASE(bsa_index_uses_folder_record_offsets)
     bytes[at++] = 5; // "beta\0"
     bytes[at++] = 'b'; bytes[at++] = 'e'; bytes[at++] = 't'; bytes[at++] = 'a'; bytes[at++] = 0;
     put_file_record(bytes, at, static_cast<std::uint32_t>(fileDataOffset + 1)); // beta -> B.dat
+    put_u32(bytes, at, 0x76543210u);
+    put_u32(bytes, at + 4, 0xfedcba98u);
     at += 16;
     bytes[at++] = 6; // "alpha\0"
     bytes[at++] = 'a'; bytes[at++] = 'l'; bytes[at++] = 'p'; bytes[at++] = 'h'; bytes[at++] = 'a'; bytes[at++] = 0;
     put_file_record(bytes, at, static_cast<std::uint32_t>(fileDataOffset)); // alpha -> A.dat
+    put_u32(bytes, at, 0x89abcdefu);
+    put_u32(bytes, at + 4, 0x01234567u);
 
     constexpr char names[] = "A.dat\0B.dat\0";
     for (std::size_t i = 0; i < fileNamesLength; ++i)
@@ -82,12 +87,25 @@ TEST_CASE(bsa_index_uses_folder_record_offsets)
     CHECK_EQ(result.files.size(), 2u);
     CHECK_EQ(result.files[0].path, std::string("alpha\\A.dat"));
     CHECK_EQ(result.files[1].path, std::string("beta\\B.dat"));
+    CHECK_EQ(result.files[0].nameHash, 0x0123456789abcdefull);
+    CHECK_EQ(result.files[1].nameHash, 0xfedcba9876543210ull);
 
-    // A declared filename table must be fully consumed by its file count.
+    // A declared filename table can contain NUL padding, as in the retail voice archive.
     put_u32(bytes, 28, fileNamesLength + 1);
     put_u32(bytes, headerSize + 12, static_cast<std::uint32_t>(folderDataStart + betaFolderBlockSize +
                                                                fileNamesLength + 1));
     put_u32(bytes, headerSize + 16 + 12, static_cast<std::uint32_t>(folderDataStart + fileNamesLength + 1));
+    put_file_record(bytes, folderDataStart + 6, static_cast<std::uint32_t>(fileDataOffset + 2));
+    put_file_record(bytes, folderDataStart + betaFolderBlockSize + 7, static_cast<std::uint32_t>(fileDataOffset + 1));
+    bytes.push_back(0);
+    {
+        std::ofstream output(fixture.path, std::ios::binary | std::ios::trunc);
+        output.write(reinterpret_cast<const char*>(bytes.data()), static_cast<std::streamsize>(bytes.size()));
+        CHECK(static_cast<bool>(output));
+    }
+    CHECK(index_bsa_archive(fixture.path.string()).valid);
+
+    bytes[fileDataOffset] = 1;
     {
         std::ofstream output(fixture.path, std::ios::binary | std::ios::trunc);
         output.write(reinterpret_cast<const char*>(bytes.data()), static_cast<std::streamsize>(bytes.size()));
@@ -95,4 +113,35 @@ TEST_CASE(bsa_index_uses_folder_record_offsets)
     }
     const auto malformed = index_bsa_archive(fixture.path.string());
     CHECK_EQ(malformed.valid, false);
+
+    bytes[fileDataOffset] = 0;
+    put_file_record(bytes, folderDataStart + betaFolderBlockSize + 7, static_cast<std::uint32_t>(fileDataOffset));
+    {
+        std::ofstream output(fixture.path, std::ios::binary | std::ios::trunc);
+        output.write(reinterpret_cast<const char*>(bytes.data()), static_cast<std::streamsize>(bytes.size()));
+        CHECK(static_cast<bool>(output));
+    }
+    const auto overlap = index_bsa_archive(fixture.path.string());
+    CHECK_EQ(overlap.valid, false);
+    CHECK_EQ(overlap.error, std::string("BSA file data overlaps archive metadata"));
+}
+
+TEST_CASE(bsa_lookup_checks_names_after_hash_matches)
+{
+    constexpr std::string_view wanted = "alpha\\right.dat";
+    const auto fileHash = bsa_file_hash(wanted);
+    const auto folderHash = bsa_folder_hash("alpha");
+    BsaArchiveResult archive;
+    archive.valid = true;
+    archive.directories = {{"beta", folderHash, 0, 1}, {"alpha", folderHash, 1, 2}};
+    archive.files = {{"beta\\right.dat", 1, 100, false, fileHash},
+                     {"alpha\\wrong.dat", 1, 101, false, fileHash},
+                     {std::string(wanted), 1, 102, false, fileHash}};
+    CHECK(find_bsa_entry(archive, wanted) == &archive.files[2]);
+    CHECK(find_bsa_entry(archive, "alpha\\missing.dat") == nullptr);
+
+    archive.files[2].nameHash = 0;
+    CHECK(find_bsa_entry(archive, wanted) == &archive.files[2]);
+    archive.valid = false;
+    CHECK(find_bsa_entry(archive, wanted) == nullptr);
 }
