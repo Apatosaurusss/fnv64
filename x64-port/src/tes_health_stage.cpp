@@ -85,7 +85,9 @@ HealthStageFields decode_health_stage(const std::uint8_t* payload, std::size_t s
 
         if (tag == "EDID")
         {
-            result.editorId = read_c_string(data, field.payloadSize);
+            // GetChunkData(editorID, 0x200) truncates an oversized chunk to 0x1ff bytes plus a forced NUL.
+            const std::size_t capped = field.payloadSize < 0x200 ? field.payloadSize : 0x1ff;
+            result.editorId = read_c_string(data, capped);
         }
         else if (tag == "OBND")
         {

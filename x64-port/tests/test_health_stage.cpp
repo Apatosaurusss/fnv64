@@ -225,3 +225,13 @@ TEST_CASE(health_stage_factory_refuses_a_malformed_record)
         CHECK(error != nullptr);
     }
 }
+
+TEST_CASE(stage_editor_id_is_capped_at_the_reference_buffer)
+{
+    // GetChunkData(editorID, 0x200) keeps 0x1ff bytes and forces a NUL, so a 600-byte EDID decodes to 511 chars.
+    std::vector<std::uint8_t> payload;
+    put_tag(payload, "EDID", std::vector<std::uint8_t>(600, 'A'));
+    const auto fields = decode_health_stage(payload.data(), payload.size(), "RADS");
+    CHECK(fields.error.empty());
+    CHECK_EQ(fields.editorId.size(), std::size_t{511});
+}
