@@ -4,6 +4,7 @@
 #include <cstdint>
 #include <vector>
 
+#include "heap_arena.hpp"
 #include "virtual_pages.hpp"
 
 // Fixed-size pools, the fast path of MemoryManager::Allocate (0x00aa3e40).
@@ -99,4 +100,6 @@ private:
     // size >> 2 covers the largest pooled size; an entry is null where the engine has no pool.
     FixedPool* by_size_[kLargestPooledSize / 4 + 1] = {};
     std::vector<FixedPool*> pools_;
+    // The heap behind the sizes the pool table does not cover, as MemoryManager falls back to its heaps.
+    HeapArena heap_;
 };

@@ -1,17 +1,5 @@
 #include "fixed_pool.hpp"
 
-#include <cstdlib>
-#include <cstring>
-
-namespace
-{
-// The fallback block's header: the rounded size, then the caller's bytes. Eight bytes keeps the payload aligned.
-struct FallbackHeader
-{
-    std::size_t size;
-};
-} // namespace
-
 FixedPool::FixedPool(PoolSpec spec) noexcept : spec_(spec), pages_(spec.reserveBytes)
 {
     // 0x1000 / blockSize, the engine's entries per page. The tail of a page is unusable when the size does not divide
@@ -33,7 +21,7 @@ bool FixedPool::grow() noexcept
         return false;
     ++committedPages_;
 
-    // Push the page's blocks in address order, so the first allocation is the lowest address.
+    // Push the page's blocks so the first allocation is the lowest address.
     for (std::size_t i = blocksPerPage_; i-- > 0;)
     {
         auto* block = reinterpret_cast<FreeBlock*>(page + i * spec_.blockSize);
@@ -74,7 +62,7 @@ bool FixedPool::owns(const void* block) const noexcept
     return bytes >= pages_.base() && bytes < pages_.base() + committedPages_ * pages_.page_size();
 }
 
-PooledAllocator::PooledAllocator()
+PooledAllocator::PooledAllocator() : heap_(64 * 1024 * 1024, 256 * 1024)
 {
     for (std::size_t i = 0; i < kPoolCount; ++i)
     {
@@ -109,12 +97,7 @@ void* PooledAllocator::allocate(std::size_t bytes) noexcept
     const auto rounded = round_size(bytes);
     if (auto* pool = rounded <= kLargestPooledSize ? by_size_[rounded / 4] : nullptr)
         return pool->allocate();
-
-    auto* memory = static_cast<std::byte*>(std::malloc(sizeof(FallbackHeader) + (rounded ? rounded : 1)));
-    if (!memory)
-        return nullptr;
-    reinterpret_cast<FallbackHeader*>(memory)->size = rounded;
-    return memory + sizeof(FallbackHeader);
+    return heap_.allocate(rounded);
 }
 
 bool PooledAllocator::deallocate(void* memory) noexcept
@@ -123,8 +106,7 @@ bool PooledAllocator::deallocate(void* memory) noexcept
         return false;
     if (from_pool(memory))
         return pool_for(size_of(memory))->release(memory);
-    std::free(static_cast<std::byte*>(memory) - sizeof(FallbackHeader));
-    return true;
+    return heap_.deallocate(memory);
 }
 
 bool PooledAllocator::from_pool(const void* memory) const noexcept
@@ -144,7 +126,5 @@ std::size_t PooledAllocator::size_of(const void* memory) const noexcept
     for (const auto* pool : pools_)
         if (pool->owns(memory))
             return pool->block_size();
-    const auto* header = reinterpret_cast<const FallbackHeader*>(static_cast<const std::byte*>(memory) -
-                                                                sizeof(FallbackHeader));
-    return header->size;
+    return heap_.size_of(memory);
 }

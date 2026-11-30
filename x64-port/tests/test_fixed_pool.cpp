@@ -108,7 +108,8 @@ TEST_CASE(pooled_allocator_routes_a_request_to_the_matching_pool)
     auto* unpooled = allocator.allocate(60);
     CHECK(unpooled != nullptr);
     CHECK_EQ(allocator.from_pool(unpooled), false);
-    CHECK_EQ(allocator.size_of(unpooled), 60u);
+    // MemoryManager rounds to 4, then AbstractHeap rounds again to its 8-byte alignment, so 60 is charged 64.
+    CHECK_EQ(allocator.size_of(unpooled), 64u);
 
     auto* largest = allocator.allocate(596);
     CHECK(largest != nullptr);

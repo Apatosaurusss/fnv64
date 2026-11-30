@@ -44,7 +44,8 @@ invariant must be replaced explicitly, not silently dropped.
 
 **State**: the pool path exists (`src/fixed_pool.*`) with the 37 specs read from `SpecifyPools` (`0x00866770`) and the
 engine's rounding rule; page-at-a-time commit, an intrusive free list, and `size_of` by ownership instead of
-`ptr >> 24`. Remaining: page return, `AbstractHeap` coalescing, the scrap-heap cache, TLS heap selection and
+`ptr >> 24`. The heap behind it exists too (`src/heap_arena.*`): split, coalesce, commit on growth, and the free tail
+returned with its pages. Remaining: `MemoryPool::FreePage`, the scrap-heap cache, TLS heap selection and
 `ProcessMemoryProblem`.
 
 ## WP3 — File layer and VFS
