@@ -52,6 +52,11 @@ readers: archive precedence, loose-file override, case-insensitive lookup by has
 **Accept**: every retail archive resolves by path and by hash; a loose file shadows its BSA entry; the 21-archive sweep
 still passes.
 
+**State**: the VFS (`src/vfs.*`) and load order (`src/load_order.*`) exist. Loose files shadow archive entries, later
+archives shadow earlier ones, lookup goes through the stored name hash, and the 21 retail archives resolve from the INI
+and plugin list in the engine's order, so `Update.bsa` shadows `Fallout - Meshes.bsa` where the two overlap. Remaining:
+the engine-side `ArchiveManager` cache and lock, and `ArchiveInvalidation.txt` handling.
+
 ## WP4 — Plugin loading and form construction
 
 **Inputs**: `FORMS.md`, `SAVELOAD.md`, `script_commands.hpp`.

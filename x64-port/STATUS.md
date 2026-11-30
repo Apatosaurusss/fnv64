@@ -53,6 +53,19 @@ every folder hash, with zero mismatches** — so `bsa_name_hash` agrees with the
 with the 254-name probe corpus. Together the two checks say: our function matches the original function, and the
 original function matches the bytes in the archives.
 
+## Load order
+
+`--load-order <Data directory> [plugins.txt]` resolves the archive order the engine builds before it reads a record:
+the INI's `SArchiveList`, then `Update.bsa` when present, then each active plugin's `Data\<stem>*.bsa`. The engine's own
+test for the last step is a non-empty master list (`TESDataHandler::CompileFiles`, `0x00463070`), which is why `FalloutNV.esm` never
+globs `Fallout*.bsa`, and why a plugin with no masters is skipped.
+
+Against the retail install with the official plugin list the result is all 21 archives in order: the six core archives,
+`Update.bsa`, then the ten DLC and four pre-order-pack archives. Precedence is last-loaded-wins, and the 36 paths that
+`Update.bsa` and `Fallout - Meshes.bsa` both contain give a direct check: `walllong.nif` resolves to **431,237 bytes**
+from `Update.bsa`, not 132,710 from the meshes archive. A DeadMoney sound resolves from `DeadMoney - Sounds.bsa` at its
+stored size.
+
 Step 3 reached 20% after the reference path helpers were wired into live archive lookup and read a 93,047-byte retail mesh through a path containing mixed and repeated separators and a dot segment. The x86 and x64 scratch allocator drivers also agreed on preserving live buffers during out-of-order frees, reusing the first allocation after tail rewind, and regrowing committed space. The x86 driver runs the original allocation and release function bodies with OS page calls supplied by the harness. Original PathBuilder integration and full heap parity remain open.
 
 BSA filename hash sweep: all 182,177 stored hashes matched across 21 installed GOG archives. Fallout - Voices1.bsa has 105 trailing NUL bytes in its declared filename table. The reader accepts NUL padding, rejects nonzero trailing bytes, and rejects payloads that overlap archive metadata.
