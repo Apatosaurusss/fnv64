@@ -265,8 +265,16 @@ PluginPayload read_plugin_record(const std::string& path, const PluginRecord& re
         return {{}, "Record payload extends beyond plugin"};
     if (record.payloadSize > maximumPayloadSize)
         return {{}, "Stored record payload exceeds 128 MiB"};
-    if (!input.seek(record.payloadOffset))
-        return {{}, "Cannot seek to record payload"};
+    if (record.payloadOffset < kRecordHeaderSize ||
+        !input.seek(record.payloadOffset - kRecordHeaderSize))
+        return {{}, "Cannot seek to indexed record header"};
+    std::array<std::uint8_t, kRecordHeaderSize> header{};
+    if (!input.read_exact(header.data(), header.size()) ||
+        std::memcmp(header.data(), record.type.data(), record.type.size()) != 0 ||
+        read_u32(header.data() + 4) != record.payloadSize ||
+        read_u32(header.data() + 8) != record.flags ||
+        read_u32(header.data() + 12) != record.formId)
+        return {{}, "Plugin record header no longer matches its index"};
 
     std::vector<std::uint8_t> stored(record.payloadSize);
     if (!input.read_exact(stored.data(), stored.size()))
@@ -303,6 +311,17 @@ std::string filename_key(std::string name)
     return name;
 }
 
+FormId resolve_file_id(std::size_t sourceSlot, const std::vector<std::size_t>& masters, FormId fileLocalId)
+{
+    const auto objectId = fileLocalId & objectMask;
+    const auto localSlot = static_cast<std::size_t>(fileLocalId >> 24);
+    auto ownerSlot = localSlot < masters.size() ? masters[localSlot] : sourceSlot;
+    // Reserved low object IDs use slot zero. See reference ReadFormHeader.
+    if (objectId != 0 && objectId <= 0x7ff)
+        ownerSlot = 0;
+    return (static_cast<FormId>(ownerSlot) << 24) | objectId;
+}
+
 struct LoadedPlugin
 {
     std::string name;
@@ -334,16 +353,11 @@ public:
 
     const std::string& name(std::size_t slot) const { return plugins_[slot].name; }
 
+    const std::vector<std::size_t>& masters(std::size_t slot) const { return plugins_[slot].masters; }
+
     FormId resolve(std::size_t sourceSlot, FormId fileLocalId) const
     {
-        const auto objectId = fileLocalId & objectMask;
-        const auto localSlot = static_cast<std::size_t>(fileLocalId >> 24);
-        const auto& masters = plugins_[sourceSlot].masters;
-        auto ownerSlot = localSlot < masters.size() ? masters[localSlot] : sourceSlot;
-        // Reserved low object IDs use slot zero. See reference ReadFormHeader.
-        if (objectId != 0 && objectId <= 0x7ff)
-            ownerSlot = 0;
-        return (static_cast<FormId>(ownerSlot) << 24) | objectId;
+        return resolve_file_id(sourceSlot, masters(sourceSlot), fileLocalId);
     }
 
 private:
@@ -410,11 +424,16 @@ LoadedFormCatalog index_loaded_forms(const std::vector<std::string>& paths)
 {
     LoadedFormCatalog catalog;
     auto error = visit_plugin_records(paths, [&](std::size_t slot, const PluginOrder& order, const auto& records) {
+        catalog.masterSlots_.push_back(order.masters(slot));
         for (const auto& record : records)
             catalog.records.push_back({order.resolve(slot, record.formId), slot, record});
     });
     if (!error.empty())
-        return {{}, {}, std::move(error)};
+    {
+        LoadedFormCatalog failed;
+        failed.error = std::move(error);
+        return failed;
+    }
     catalog.sourcePaths = paths;
     std::sort(catalog.records.begin(), catalog.records.end(), [](const auto& left, const auto& right) {
         if (left.resolvedId != right.resolvedId)
@@ -435,4 +454,30 @@ const LoadedFormRecord* LoadedFormCatalog::winner(FormId id) const
         return nullptr;
     --end;
     return end->resolvedId == id ? &*end : nullptr;
+}
+
+LoadedFormPayload LoadedFormCatalog::read_winner(FormId id) const
+{
+    if (!error.empty())
+        return {{}, {}, {}, {}, error};
+    const auto* entry = winner(id);
+    if (!entry)
+        return {{}, {}, {}, {}, "No plugin record matches the resolved FormID"};
+    if (entry->sourceSlot >= sourcePaths.size())
+        return {{}, {}, {}, {}, "Invalid source slot in loaded form catalog"};
+    const auto& path = sourcePaths[entry->sourceSlot];
+    auto payload = read_plugin_record(path, entry->record);
+    if (!payload.error.empty())
+        return {{}, {}, {}, {}, path + ": " + payload.error};
+    auto index = index_plugin_subrecords(payload.bytes);
+    if (!index.error.empty())
+        return {{}, {}, {}, {}, path + ": " + index.error};
+    return {*entry, path, std::move(payload.bytes), std::move(index.fields), {}};
+}
+
+std::optional<FormId> LoadedFormCatalog::resolve_file_form_id(std::size_t sourceSlot, FormId fileLocalId) const
+{
+    if (sourceSlot >= masterSlots_.size())
+        return std::nullopt;
+    return resolve_file_id(sourceSlot, masterSlots_[sourceSlot], fileLocalId);
 }

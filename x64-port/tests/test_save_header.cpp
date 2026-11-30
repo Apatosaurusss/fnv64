@@ -3,6 +3,9 @@
 
 #include <array>
 #include <cstdint>
+#include <chrono>
+#include <filesystem>
+#include <fstream>
 
 namespace
 {
@@ -84,4 +87,71 @@ TEST_CASE(save_refs_pack_table_indexes_and_created_ids)
     CHECK_EQ(pack_save_ref(0xff000001).value()[2], 1);
     CHECK_EQ(pack_save_ref(0xff000000).value()[0], 0x80);
     CHECK_EQ(pack_save_ref(0xff800000).has_value(), false);
+}
+
+TEST_CASE(save_change_payloads_use_the_saved_id_index_and_share_a_byte_budget)
+{
+    struct Fixture
+    {
+        std::filesystem::path path = std::filesystem::temp_directory_path() /
+            ("fnv64-save-payload-" + std::to_string(
+                std::chrono::steady_clock::now().time_since_epoch().count()));
+        ~Fixture() { std::error_code ignored; std::filesystem::remove(path, ignored); }
+    } fixture;
+
+    // Fixed PC header, 1x1 screenshot, empty plugin block, location table.
+    constexpr std::uint32_t pluginOffset = 99;
+    constexpr std::uint32_t locations = pluginOffset + 6;
+    constexpr std::uint32_t section = locations + 32;
+    constexpr std::uint32_t formTable = section + 23;
+    std::vector<std::uint8_t> file(formTable + 8);
+    const auto put32 = [&](std::size_t offset, std::uint32_t value) {
+        for (unsigned i = 0; i < 4; ++i)
+            file[offset + i] = static_cast<std::uint8_t>(value >> (8 * i));
+    };
+    constexpr char signature[] = "FO3SAVEGAME";
+    for (std::size_t i = 0; i < sizeof signature - 1; ++i)
+        file[i] = signature[i];
+    put32(11, 80);
+    put32(15, 48);
+    put32(85, 1);
+    put32(90, 1);
+    for (const auto offset : {19u, 84u, 89u, 94u, pluginOffset + 5})
+        file[offset] = '|';
+    put32(pluginOffset, 2);
+    put32(locations, formTable);
+    put32(locations + 12, section);
+    put32(locations + 16, formTable);
+    put32(locations + 28, 2);
+    put32(formTable, 1);
+    put32(formTable + 4, 0x800);
+
+    // Two changes use packed table index 1, with one and two payload bytes.
+    file[section + 2] = 1;
+    file[section + 9] = 1;
+    file[section + 10] = 0x42;
+    file[section + 11 + 2] = 1;
+    file[section + 11 + 9] = 2;
+    file[section + 11 + 10] = 0x43;
+    file[section + 11 + 11] = 0x44;
+    {
+        std::ofstream output(fixture.path, std::ios::binary);
+        output.write(reinterpret_cast<const char*>(file.data()), static_cast<std::streamsize>(file.size()));
+        output.close();
+        CHECK(static_cast<bool>(output));
+    }
+    const auto path = fixture.path.u8string();
+    const auto loaded = read_save_change_payloads(path, 0x800, 3);
+    CHECK(loaded.error.empty());
+    CHECK_EQ(loaded.changes.size(), 2u);
+    CHECK_EQ(loaded.changes[0].form.payloadOffset, section + 10u);
+    CHECK(loaded.changes[0].bytes == std::vector<std::uint8_t>{0x42});
+    const std::vector<std::uint8_t> second{0x43, 0x44};
+    CHECK(loaded.changes[1].bytes == second);
+    const auto overBudget = read_save_change_payloads(path, 0x800, 2);
+    CHECK(!overBudget.error.empty());
+    CHECK(overBudget.changes.empty());
+    const auto absent = read_save_change_payloads(path, 0x900, 0);
+    CHECK(absent.error.empty());
+    CHECK(absent.changes.empty());
 }

@@ -416,6 +416,29 @@ int main(int argc, char** argv)
                   << forms << " resolved FormIDs across " << catalog.sourcePaths.size() << " plugins\n";
         return 0;
     }
+    if (argc >= 4 && command == "--inspect-loaded-form")
+    {
+        FormId requested{};
+        if (!parse_form_id(argv[2], requested))
+        {
+            std::cerr << "Expected a 32-bit hexadecimal FormID\n";
+            return 2;
+        }
+        const auto catalog = index_loaded_forms({argv + 3, argv + argc});
+        const auto payload = catalog.read_winner(requested);
+        if (!payload.error.empty())
+        {
+            std::cerr << payload.error << '\n';
+            return 1;
+        }
+        std::cout << "Winning record in " << payload.sourcePath << ", "
+                  << payload.bytes.size() << " decoded bytes, "
+                  << payload.fields.size() << " subrecords\n";
+        for (const auto& field : payload.fields)
+            std::cout << std::string_view(field.type.data(), field.type.size()) << '\t'
+                      << field.payloadOffset << '\t' << field.payloadSize << '\n';
+        return 0;
+    }
     if (argc >= 4 && command == "--find-loaded-form")
     {
         FormId requested{};
@@ -680,6 +703,7 @@ int main(int argc, char** argv)
                   << "       fnv64_x64 --read-plugin-record <plugin.esm|plugin.esp> <hex-form-id>\n"
                   << "       fnv64_x64 --resolve-plugin-form <hex-form-id> <plugins-in-order...>\n"
                   << "       fnv64_x64 --index-loaded-forms <plugins-in-order...>\n"
+                  << "       fnv64_x64 --inspect-loaded-form <hex-form-id> <plugins-in-order...>\n"
                   << "       fnv64_x64 --find-loaded-form <hex-form-id> <plugins-in-order...>\n"
                   << "       fnv64_x64 --inspect-bsa <archive.bsa>\n"
                   << "       fnv64_x64 --list-bsa <archive.bsa>\n"

@@ -5,6 +5,7 @@
 #include <filesystem>
 #include <string_view>
 #include <unordered_map>
+#include <utility>
 
 namespace
 {
@@ -192,10 +193,8 @@ bool find_matching_refs(ReadOnlyFile& input, const SaveIndex& save, FormId id,
     return true;
 }
 
-SaveChangeIndex read_save_changes(const std::string& path, bool verifyEncodedHeaders,
-                                  std::optional<FormId> filter)
+SaveChangeIndex read_save_changes(ReadOnlyFile& input, bool verifyEncodedHeaders, std::optional<FormId> filter)
 {
-    ReadOnlyFile input(std::filesystem::u8path(path));
     const auto save = read_save_index(input, {});
     if (!save.error.empty())
         return {{}, save.error};
@@ -259,12 +258,42 @@ SaveChangeIndex read_save_changes(const std::string& path, bool verifyEncodedHea
 
 SaveChangeIndex index_save_changes(const std::string& path, bool verifyEncodedHeaders)
 {
-    return read_save_changes(path, verifyEncodedHeaders, {});
+    ReadOnlyFile input(std::filesystem::u8path(path));
+    return read_save_changes(input, verifyEncodedHeaders, {});
 }
 
 SaveChangeIndex find_save_changes(const std::string& path, FormId savedFormId)
 {
-    return read_save_changes(path, false, savedFormId);
+    ReadOnlyFile input(std::filesystem::u8path(path));
+    return read_save_changes(input, false, savedFormId);
+}
+
+SaveChangePayloads read_save_change_payloads(const std::string& path, FormId savedFormId, std::size_t byteBudget)
+{
+    ReadOnlyFile input(std::filesystem::u8path(path));
+    auto index = read_save_changes(input, false, savedFormId);
+    if (!index.error.empty())
+        return {{}, std::move(index.error)};
+
+    for (const auto& form : index.forms)
+    {
+        if (form.payloadSize > byteBudget)
+            return {{}, "Matching save changes exceed the payload byte budget"};
+        byteBudget -= form.payloadSize;
+    }
+
+    SaveChangePayloads result;
+    result.changes.reserve(index.forms.size());
+    for (const auto& form : index.forms)
+    {
+        if (!input.seek(form.payloadOffset))
+            return {{}, "Cannot seek to change-form payload"};
+        std::vector<std::uint8_t> bytes(form.payloadSize);
+        if (!input.read_exact(bytes.data(), bytes.size()))
+            return {{}, "Cannot read change-form payload"};
+        result.changes.push_back({form, std::move(bytes)});
+    }
+    return result;
 }
 
 std::optional<PackedSaveRef> pack_save_ref(std::uint32_t mapValue)

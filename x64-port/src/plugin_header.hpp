@@ -3,6 +3,7 @@
 #include <cstdint>
 #include <array>
 #include <cstddef>
+#include <optional>
 #include <string>
 #include <vector>
 
@@ -114,6 +115,16 @@ struct LoadedFormRecord
     PluginRecord record;
 };
 
+struct LoadedFormPayload
+{
+    LoadedFormRecord source{};
+    std::string sourcePath;
+    std::vector<std::uint8_t> bytes;
+    // Offsets are relative to bytes, including after copies and moves of this result.
+    std::vector<PluginSubrecord> fields;
+    std::string error;
+};
+
 struct LoadedFormCatalog
 {
     // Paths are owned and stored once, in load order.
@@ -124,6 +135,14 @@ struct LoadedFormCatalog
 
     // The pointer remains valid while the catalog is alive and its records are unchanged.
     const LoadedFormRecord* winner(FormId id) const;
+    LoadedFormPayload read_winner(FormId id) const;
+
+    // Applies the same file-local ID rules as the record index using the source plugin's master order.
+    std::optional<FormId> resolve_file_form_id(std::size_t sourceSlot, FormId fileLocalId) const;
+
+private:
+    friend LoadedFormCatalog index_loaded_forms(const std::vector<std::string>& paths);
+    std::vector<std::vector<std::size_t>> masterSlots_;
 };
 
 // Indexes metadata only. Payloads can be read later from an unchanged source plugin.

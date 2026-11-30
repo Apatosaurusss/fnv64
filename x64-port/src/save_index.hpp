@@ -56,6 +56,21 @@ struct SaveChangeIndex
 SaveChangeIndex index_save_changes(const std::string& path, bool verifyEncodedHeaders = false);
 SaveChangeIndex find_save_changes(const std::string& path, FormId savedFormId);
 
+struct SaveChangePayload
+{
+    SaveChangeForm form;
+    std::vector<std::uint8_t> bytes;
+};
+
+struct SaveChangePayloads
+{
+    std::vector<SaveChangePayload> changes;
+    std::string error;
+};
+
+// Reads matching payloads in file order. The byte budget is shared by every match.
+SaveChangePayloads read_save_change_payloads(const std::string& path, FormId savedFormId, std::size_t byteBudget);
+
 // A map value is a 23-bit index, zero for null, or a created FormID.
 std::optional<PackedSaveRef> pack_save_ref(std::uint32_t mapValue);
 SaveFormRemap resolve_saved_ref(const std::string& path, PackedSaveRef bytes);
