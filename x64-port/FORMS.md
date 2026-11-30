@@ -163,3 +163,25 @@ destroyed 6785 forms, arena live bytes 0
 The 16 without `OBND` and 5 without `MODL` are real: `--read-plugin-record` shows `0x00000002` with `EDID`, `MODL`,
 `MODB` and no `OBND`, and `0x00000015` with `EDID` and `OBND` but no `MODL`. The run also exercises the whole lifecycle
 — construct, register, find by id and editor ID, delete, deferred flush — and ends with the arena at zero bytes.
+
+## BOOK reader: original unit mapping and wire fields
+
+`TESObjectBOOK::Load` at `0x00514930` is in the single retail `/Od` recipe unit `src/fallout_shared/tesobjectbook.cpp`
+(`build/units.json`). That unit also contains MISC and unrelated methods; its source file is not a reason to port all
+16 functions together. The `/Od` staging unit `src/staging/blk_00500000_od.cpp` supplies `GetTeaches` at `0x00514fd0`,
+and `src/staging/blk_00400000_od.cpp` supplies the scroll-bit leaf at `0x00409700`; neither duplicates `Load`.
+`src/fallout_shared/tesdescription_o2_variant.cpp` is a separate flag-variant staging file with a synthetic save-size
+thunk near BOOK's save virtual. Its `units.json` addresses do not provide an alternate BOOK load body, so it is not
+merged into this record reader.
+
+The x64 `TESObjectBOOK` reader keeps the original semantic values but not the x86 class's `0xc4` layout or `BookData`
+offset `+0xc0`. `SCRI`, `EITM`/`ENAM`, `YNAM` and `ZNAM` remain 32-bit FormIDs; `EAMT`/`ANAM` remain 16-bit values.
+`DATA` is exactly two serialized bytes (`BookData.cFlags` and `m_cCharacterAfterFlags`); the x86 object's two bytes of
+layout padding are not part of that record. The skill byte remains signed, with `0xff` meaning none, and bit 0 of the
+flags byte marks a scroll.
+
+`DESC` is not inline description text: `TESDescription::ReadDescriptionFromFile` (`0x00482d50`) stores the current
+`TESFile` offset for a later read. The x64 payload decoder has no owning plugin-file cursor, so it records only that the
+tag exists; it does not fabricate a pointer or claim description support. Model texture auxiliaries, destruction data,
+description lookup, and save-game field restoration still need their own port and evidence. Current BOOK tests cover
+record decoding and factory construction, not retail-plugin or save compatibility.
