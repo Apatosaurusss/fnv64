@@ -10,6 +10,7 @@
 #include "tes_furniture.hpp"
 #include "tes_menu_icon.hpp"
 #include "tes_voice_type.hpp"
+#include "tes_class.hpp"
 #include "tes_object_key.hpp"
 #include "tes_object_ligh.hpp"
 #include "tes_object_misc.hpp"
@@ -168,4 +169,5 @@ void register_builtin_forms()
     register_furniture_form();
     register_menu_icon_form();
     register_voice_type_form();
+    register_class_form();
 }

@@ -252,6 +252,26 @@ allowed. The function map contains no alternate EYES loader body; `TESNPC::SwapE
 consumer and does not duplicate this record implementation. This form port does not yet model generic OBND storage,
 save restoration, or NPC eye selection.
 
+## CLAS: legacy/current class data and attribute extension
+
+`TESClass::Load` (`0x005f6930`) is in the retail `/Od` `src/fallout_shared/tesclass.cpp` unit. The constructor body
+(`0x005f6610`) is independently reconstructed in `src/staging/blk_005e0000_od.cpp`; it calls the class reset path and
+sets factory type 7. Do not treat that staging file as an alternate CLAS loader. No separate CLAS optimization-variant
+file supplies another `Load` body.
+
+`TESForm::GetDataSizeAdded` (`0x00486620`, called `GetDataSizeAdjustment` by the local declaration) computes seven
+extra bytes because `TESClass` contains `TESAttributes`. `TESClass::Load` therefore distinguishes bare 24-byte legacy
+and 28-byte current `DATA`, plus 31-byte legacy+attributes and 35-byte current+attributes blocks. The legacy block has
+three tagged skill values; the fourth remains the constructor default (`ActorValue::None`, -1). The current block has
+four. Both preserve class flags, services, training skill and training level at their fixed wire offsets. `ATTR` is a
+standalone seven-byte override, defaulting to seven fives. x64 stores these explicit-width values, not the x86
+multiple-inheritance layout or enum/padding offsets. Fallback DATA reads mirror the reference's bounded 28-byte
+`GetChunkData` behavior.
+
+`DESC` only stores a file cursor for deferred text loading, so this payload reader records its presence without inventing
+a string or pointer. Retail plugin bytes are little-endian; the Xbox endian-conversion path is not implemented.
+`CheckData` skill validation, class save-form serialization, and four-skill save-game restoration are also still open.
+
 ## VTYP: one-byte voice type data
 
 `BGSVoiceType::Load` (`0x005f01a0`) is in the sole retail `/Od` recipe unit `src/fallout_shared/bgsvoicetype.cpp`.
