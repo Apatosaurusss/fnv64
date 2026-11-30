@@ -305,12 +305,13 @@ TEST_CASE(decode_water_zero_fills_a_short_data)
     CHECK_EQ(fields.data.layer2AmplitudeScale, 0.5f);
     CHECK_EQ(fields.data.layer3AmplitudeScale, 0.25f);
 
-    // The legacy 2-byte damage shape is zero-filled the same way rather than rejected.
+    // The legacy 2-byte damage shape is discarded and the initialized data survives untouched.
     std::vector<std::uint8_t> legacy;
     put_tag(legacy, "DATA", std::vector<std::uint8_t>(2, 0));
     const auto legacyFields = decode_water(legacy.data(), legacy.size());
     CHECK(legacyFields.error.empty());
-    CHECK_EQ(legacyFields.data.sunPower, 0.0f);
+    CHECK_EQ(legacyFields.data.sunPower, 50.0f);
+    CHECK_EQ(legacyFields.data.layer1UvScale, 100.0f);
 }
 
 TEST_CASE(decode_water_zero_fills_a_short_dnam_and_rejects_short_form_ids)

@@ -110,10 +110,11 @@ ProjFields decode_proj(const std::uint8_t* payload, std::size_t size)
         }
         else if (tag == "DATA")
         {
-            // ReadTypedData(apFile, &Data, 0x54) consumes the fixed Properties block. GetChunkData zero-fills the
-            // destination and copies min(chunk, 0x54), so a short block decodes its leading bytes and leaves the rest
-            // zero.
-            std::uint8_t block[BGSProjectile::kDataSize] = {};
+            // ReadTypedData(apFile, &Data, 0x54) consumes the fixed Properties block. The live block is initialized by
+            // InitializeDefaults, so a short chunk must keep the values it does not cover rather than zeroing them.
+            ProjFields defaults;
+            std::uint8_t block[BGSProjectile::kDataSize];
+            std::memcpy(block, &defaults.flags, sizeof(block));
             const std::size_t copied = field.payloadSize < sizeof(block) ? field.payloadSize : sizeof(block);
             std::memcpy(block, data, copied);
             result.flags = read_u16(block + 0x00);

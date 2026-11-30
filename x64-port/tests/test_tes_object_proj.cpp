@@ -181,14 +181,16 @@ TEST_CASE(decode_proj_defaults_when_data_is_missing)
 TEST_CASE(decode_proj_zero_fills_a_short_data_and_rejects_framing_errors)
 {
     {
-        // GetChunkData zero-fills the 0x54-byte block, so a short DATA chunk decodes as zeros rather than failing.
+        // A short DATA chunk keeps the InitializeDefaults values it does not overwrite.
         std::vector<std::uint8_t> payload;
         put_tag(payload, "DATA", std::vector<std::uint8_t>(8, 0));
         const auto fields = decode_proj(payload.data(), payload.size());
         CHECK(fields.error.empty());
         CHECK_EQ(fields.flags, 0u);
-        CHECK_EQ(fields.fadeDuration, 0.0f);
-        CHECK_EQ(fields.bouncyMult, 0.0f);
+        CHECK_EQ(fields.speed, 1000.0f);
+        CHECK_EQ(fields.range, 10000.0f);
+        CHECK_EQ(fields.fadeDuration, 0.5f);
+        CHECK_EQ(fields.bouncyMult, 1.0f);
     }
     {
         std::vector<std::uint8_t> payload;

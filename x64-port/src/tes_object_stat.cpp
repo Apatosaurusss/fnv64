@@ -12,7 +12,10 @@
 #include "tes_image_space.hpp"
 #include "tes_impact_data.hpp"
 #include "tes_impact_data_set.hpp"
+#include "tes_lev_creature.hpp"
+#include "tes_lev_spell.hpp"
 #include "tes_message.hpp"
+#include "tes_music_type.hpp"
 #include "tes_note.hpp"
 #include "tes_object_alch.hpp"
 #include "tes_object_arma.hpp"
@@ -273,7 +276,10 @@ void register_builtin_forms()
     register_lgtm_form();
     register_lvli_form();
     register_lvln_form();
+    register_lvlc_form();
+    register_lvsp_form();
     register_message_form();
+    register_music_type_form();
     register_note_form();
     register_npc_form();
     register_perk_form();

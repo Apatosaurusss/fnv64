@@ -52,6 +52,7 @@ target_sources(fnv64_core PRIVATE
     src/tes_impact_data.cpp
     src/tes_impact_data_set.cpp
     src/tes_message.cpp
+    src/tes_music_type.cpp
     src/tes_note.cpp
     src/tes_object_alch.cpp
     src/tes_object_arma.cpp
@@ -65,6 +66,8 @@ target_sources(fnv64_core PRIVATE
     src/tes_object_ingr.cpp
     src/tes_object_lgtm.cpp
     src/tes_object_lvli.cpp
+    src/tes_lev_creature.cpp
+    src/tes_lev_spell.cpp
     src/tes_object_lvln.cpp
     src/tes_object_npc.cpp
     src/tes_object_proj.cpp
@@ -125,6 +128,7 @@ if(FNV64_BUILD_TESTS)
         tests/test_tes_impact_data.cpp
         tests/test_tes_impact_data_set.cpp
         tests/test_tes_message.cpp
+        tests/test_tes_music_type.cpp
         tests/test_tes_note.cpp
         tests/test_tes_object_alch.cpp
         tests/test_tes_object_arma.cpp
@@ -138,6 +142,8 @@ if(FNV64_BUILD_TESTS)
         tests/test_tes_object_ingr.cpp
         tests/test_tes_object_lgtm.cpp
         tests/test_tes_object_lvli.cpp
+        tests/test_tes_lev_creature.cpp
+        tests/test_tes_lev_spell.cpp
         tests/test_tes_object_lvln.cpp
         tests/test_tes_object_npc.cpp
         tests/test_tes_object_proj.cpp

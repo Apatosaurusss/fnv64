@@ -64,8 +64,16 @@ void read_colour(const std::uint8_t* data, WaterColour& out) noexcept
 
 // WaterShaderSettings / the 196-byte DATA and DNAM payload, in file order. The three padding bytes after
 // m_ucSplatterMode are not stored; they are skipped by using absolute offsets.
-WaterData read_water_data(const std::uint8_t* data) noexcept
+// WaterShaderSettings::Initialize writes these into the live member; a short DATA/DNAM chunk must keep them, so the
+// decode buffer starts from the same defaults instead of zeroes.
+void seed_water_block(std::uint8_t* block) noexcept
 {
+    const WaterData defaults;
+    static_assert(sizeof(WaterData) == WaterData::kWireSize, "WaterData must be the 196-byte wire image");
+    std::memcpy(block, &defaults, sizeof(defaults));
+}
+
+WaterData read_water_data(const std::uint8_t* data) noexcept{
     WaterData out;
     out.unknown0 = read_f32(data + 0x00);
     out.unknown1 = read_f32(data + 0x04);
@@ -174,26 +182,31 @@ WaterFields decode_water(const std::uint8_t* payload, std::size_t size)
         }
         else if (tag == "DATA")
         {
-            // 0x0057ef80 treats a non-legacy DATA chunk as the same 196-byte WaterShaderSettings block as DNAM and
-            // then resets the six trailing parameters. GetChunkData zero-fills the destination and copies
-            // min(chunk, 196), so a short chunk decodes its leading bytes and leaves the rest zero.
-            std::uint8_t block[WaterData::kWireSize] = {};
-            const std::size_t copied = field.payloadSize < sizeof(block) ? field.payloadSize : sizeof(block);
-            std::memcpy(block, data, copied);
-            result.data = read_water_data(block);
-            result.data.layer1UvScale = 100.0f;
-            result.data.layer2UvScale = 100.0f;
-            result.data.layer3UvScale = 100.0f;
-            result.data.layer1AmplitudeScale = 1.0f;
-            result.data.layer2AmplitudeScale = 0.5f;
-            result.data.layer3AmplitudeScale = 0.25f;
+            // 0x0057ef80 reads the 196-byte WaterShaderSettings block, but a 2-byte chunk is the older attack-damage
+            // word: the reference discards it and leaves the existing data alone. Every other size seeds the block
+            // from the initialized defaults and overlays min(chunk, 196) bytes.
+            if (field.payloadSize != 2)
+            {
+                std::uint8_t block[WaterData::kWireSize];
+                seed_water_block(block);
+                const std::size_t copied = field.payloadSize < sizeof(block) ? field.payloadSize : sizeof(block);
+                std::memcpy(block, data, copied);
+                result.data = read_water_data(block);
+                result.data.layer1UvScale = 100.0f;
+                result.data.layer2UvScale = 100.0f;
+                result.data.layer3UvScale = 100.0f;
+                result.data.layer1AmplitudeScale = 1.0f;
+                result.data.layer2AmplitudeScale = 0.5f;
+                result.data.layer3AmplitudeScale = 0.25f;
+            }
             // SetAttackDamage(0) is dropped: the port has no TESAttackDamageForm field yet.
         }
         else if (tag == "DNAM")
         {
-            // GetChunkData(&Data, 196) keeps the bytes verbatim, including the trailing UV/amplitude values, and
-            // zero-fills the destination for a short chunk.
-            std::uint8_t block[WaterData::kWireSize] = {};
+            // DNAM is the same block without the trailing resets. GetChunkData copies min(chunk, 196) over the
+            // initialized member, so a short chunk keeps the defaults it does not overwrite.
+            std::uint8_t block[WaterData::kWireSize];
+            seed_water_block(block);
             const std::size_t copied = field.payloadSize < sizeof(block) ? field.payloadSize : sizeof(block);
             std::memcpy(block, data, copied);
             result.data = read_water_data(block);
