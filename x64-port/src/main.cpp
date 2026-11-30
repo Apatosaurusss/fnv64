@@ -1,6 +1,7 @@
 #include <algorithm>
 #include <charconv>
 #include <cstdint>
+#include <cstdlib>
 #include <filesystem>
 #include <fstream>
 #include <iostream>
@@ -18,6 +19,7 @@
 
 #include "bsa_header.hpp"
 #include "bsa_hash.hpp"
+#include "load_order.hpp"
 #include "monitor_ticks.hpp"
 #include "nif_index.hpp"
 #include "path_util.hpp"
@@ -100,6 +102,99 @@ void initialize_diagnostics()
     if (g_log)
         g_log << "--- FNV64 x64 launch " << fs::current_path().string() << " ---" << std::endl;
 }
+
+std::string read_text_file(const fs::path& path)
+{
+    std::ifstream stream(path, std::ios::binary);
+    if (!stream)
+        return {};
+    return std::string(std::istreambuf_iterator<char>(stream), std::istreambuf_iterator<char>());
+}
+
+// The install names the directory "Data" under the game root; accepting either saves the caller a guess.
+fs::path data_directory(const fs::path& gameOrData)
+{
+    std::error_code code;
+    const auto nested = gameOrData / "Data";
+    return fs::is_directory(nested, code) ? nested : gameOrData;
+}
+
+// The engine opens Plugins.txt from the user config directory; a copy beside the executable is what a fresh install has.
+fs::path find_plugin_list(const fs::path& gameDirectory)
+{
+    std::error_code code;
+    const auto local = gameDirectory / "plugins.txt";
+    if (fs::is_regular_file(local, code))
+        return local;
+    char* appData = nullptr;
+    std::size_t appDataLength = 0;
+    if (_dupenv_s(&appData, &appDataLength, "LOCALAPPDATA") == 0 && appData)
+    {
+        const auto user = fs::path(appData) / "FalloutNV" / "plugins.txt";
+        std::free(appData);
+        if (fs::is_regular_file(user, code))
+            return user;
+    }
+    return {};
+}
+
+// Archives in the engine's own order: the INI list, then each active plugin's `Data\<stem>*.bsa`.
+bool configure_vfs(VirtualFileSystem& vfs, const fs::path& gameOrData, std::vector<std::string>& archives,
+                   std::string& error, const fs::path& pluginList = {})
+{
+    const auto data = data_directory(gameOrData);
+    std::vector<std::string> archivesInData;
+    std::error_code code;
+    for (const auto& entry : fs::directory_iterator(data, code))
+    {
+        if (!entry.is_regular_file())
+            continue;
+        const auto name = entry.path().filename().string();
+        if (name.size() >= 4 && _stricmp(name.c_str() + name.size() - 4, ".bsa") == 0)
+            archivesInData.push_back(name);
+    }
+    if (code)
+    {
+        error = "cannot enumerate " + data.string() + ": " + code.message();
+        return false;
+    }
+
+    std::vector<std::string> iniArchives;
+    for (const auto& ini : {data.parent_path() / "Fallout.ini", data.parent_path() / "Fallout_default.ini"})
+        if (const auto text = read_text_file(ini); !text.empty())
+        {
+            iniArchives = parse_archive_list(text);
+            break;
+        }
+
+    std::vector<LoadOrderPlugin> plugins;
+    const auto file = pluginList.empty() ? find_plugin_list(data.parent_path()) : pluginList;
+    if (!file.empty())
+    {
+        for (const auto& name : parse_plugin_list(read_text_file(file)).plugins)
+        {
+            const auto header = read_plugin_header((data / name).string());
+            // A plugin whose header cannot be read still counts as active; the engine would report the error instead.
+            plugins.push_back({name, !header.valid || !header.header.masters.empty()});
+        }
+    }
+
+    const auto order = resolve_load_order(iniArchives, plugins, archivesInData);
+    if (order.archives.empty() && plugins.empty() && iniArchives.empty())
+    {
+        // No INI and no plugin list: an unknown layout, so fall back to every archive in name order.
+        archives = archivesInData;
+        std::sort(archives.begin(), archives.end());
+    }
+    else
+        archives = order.archives;
+    if (!vfs.add_loose_root(data.string(), error))
+        return false;
+    for (const auto& archive : archives)
+        if (!vfs.add_archive((data / archive).string(), error))
+            return false;
+    return true;
+}
 }
 
 int main(int argc, char** argv)
@@ -180,28 +275,17 @@ int main(int argc, char** argv)
     }
 
     const std::string_view command = argc > 1 ? argv[1] : "";
-    if (argc == 4 && command == "--vfs-read")
+    if ((argc == 4 || argc == 5) && command == "--vfs-read")
     {
         // Resolve one path through the engine's precedence: loose files shadow archives, later archives shadow earlier.
         VirtualFileSystem vfs;
         std::string error;
-        if (!vfs.add_loose_root(argv[2], error))
+        std::vector<std::string> archives;
+        const fs::path pluginList = argc == 5 ? fs::u8path(argv[4]) : fs::path();
+        if (!configure_vfs(vfs, fs::u8path(argv[2]), archives, error, pluginList))
         {
             std::cerr << error << '\n';
             return 1;
-        }
-        std::vector<fs::path> archives;
-        for (const auto& entry : fs::directory_iterator(fs::u8path(argv[2])))
-            if (entry.is_regular_file() && entry.path().extension() == ".bsa")
-                archives.push_back(entry.path());
-        std::sort(archives.begin(), archives.end());
-        for (const auto& archive : archives)
-        {
-            if (!vfs.add_archive(archive.string(), error))
-            {
-                std::cerr << error << '\n';
-                return 1;
-            }
         }
         const auto bytes = vfs.read(argv[3], error);
         if (!bytes)
@@ -210,7 +294,23 @@ int main(int argc, char** argv)
             return 1;
         }
         std::cout << "VFS resolved " << argv[3] << ": " << bytes->size() << " bytes from "
-                  << vfs.loose_roots() << " loose root(s) and " << vfs.archives() << " archive(s)\n";
+                  << vfs.loose_roots() << " loose root(s) and " << archives.size() << " archive(s)\n";
+        return 0;
+    }
+    if ((argc == 3 || argc == 4) && command == "--load-order")
+    {
+        VirtualFileSystem vfs;
+        std::string error;
+        std::vector<std::string> archives;
+        const fs::path pluginList = argc == 4 ? fs::u8path(argv[3]) : fs::path();
+        if (!configure_vfs(vfs, fs::u8path(argv[2]), archives, error, pluginList))
+        {
+            std::cerr << error << '\n';
+            return 1;
+        }
+        std::cout << "Archive load order (" << archives.size() << "):\n";
+        for (std::size_t i = 0; i < archives.size(); ++i)
+            std::cout << (i + 1) << ". " << archives[i] << '\n';
         return 0;
     }
     if (argc == 2 && command == "--check-crash-dump")
@@ -1222,7 +1322,8 @@ int main(int argc, char** argv)
                   << "       fnv64_x64 --inspect-bsa <archive.bsa>\n"
                   << "       fnv64_x64 --list-bsa <archive.bsa>\n"
                   << "       fnv64_x64 --check-bsa <archive.bsa>\n"
-        << "       fnv64_x64 --vfs-read <Data directory> <virtual path>\n";
+        << "       fnv64_x64 --vfs-read <Data directory> <virtual path>\n"
+        << "       fnv64_x64 --load-order <Data directory> [plugins.txt]\n";
         std::cerr << "       fnv64_x64 --read-bsa-entry <archive.bsa> <entry-path>\n";
         std::cerr << "       fnv64_x64 --inspect-nif-entry <archive.bsa> <mesh.nif|animation.kf> [decimal-node-block|--nodes]\n";
         std::cerr << "       fnv64_x64 --inspect-nif-entry <archive.bsa> <mesh.nif|animation.kf> --tracks [target-mesh.nif]\n";
