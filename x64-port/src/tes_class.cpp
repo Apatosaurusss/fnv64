@@ -38,6 +38,12 @@ std::int32_t read_i32(const std::uint8_t* data) noexcept
     return value;
 }
 
+void append_u32(std::vector<std::uint8_t>& out, std::uint32_t value)
+{
+    for (unsigned shift = 0; shift < 32; shift += 8)
+        out.push_back(static_cast<std::uint8_t>(value >> shift));
+}
+
 void read_current_data(const std::uint8_t* bytes, ClassData& data) noexcept
 {
     for (std::size_t i = 0; i < data.taggedSkills.size(); ++i)
@@ -58,6 +64,34 @@ void read_legacy_data(const std::uint8_t* bytes, ClassData& data) noexcept
     data.trainingLevel = bytes[21];
 }
 } // namespace
+
+std::vector<std::uint8_t> encode_class_save_data(const ClassData& data, std::uint32_t changeFlags)
+{
+    std::vector<std::uint8_t> result;
+    if ((changeFlags & kClassSkillsChangeMask) == 0)
+        return result;
+    result.reserve(16);
+    for (const auto skill : data.taggedSkills)
+        append_u32(result, static_cast<std::uint32_t>(skill));
+    return result;
+}
+
+bool apply_class_save_data(ClassData& data, const std::uint8_t* bytes, std::size_t size, std::size_t& cursor,
+                           std::uint32_t changeFlags) noexcept
+{
+    if ((changeFlags & kClassSkillsChangeMask) == 0)
+        return true;
+    constexpr std::size_t kBytes = 4 * sizeof(std::uint32_t);
+    if (bytes == nullptr || cursor > size || size - cursor < kBytes)
+        return false;
+
+    auto decoded = data.taggedSkills;
+    for (std::size_t i = 0; i < decoded.size(); ++i)
+        decoded[i] = read_i32(bytes + cursor + i * sizeof(std::uint32_t));
+    data.taggedSkills = decoded;
+    cursor += kBytes;
+    return true;
+}
 
 TESClass::TESClass(ClassFields fields)
     : fullName_(std::move(fields.fullName)), icon_(std::move(fields.icon)), hasDescription_(fields.hasDescription),

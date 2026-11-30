@@ -270,7 +270,10 @@ multiple-inheritance layout or enum/padding offsets. Fallback DATA reads mirror 
 
 `DESC` only stores a file cursor for deferred text loading, so this payload reader records its presence without inventing
 a string or pointer. Retail plugin bytes are little-endian; the Xbox endian-conversion path is not implemented.
-`CheckData` skill validation, class save-form serialization, and four-skill save-game restoration are also still open.
+`CheckData` skill validation and full class save-form integration remain open. The derived-form save payload codec now
+matches `TESClass::SaveGame`/`LoadGame`: change-mask bit 1 (`2u`) gates four signed 32-bit skill IDs (16 bytes),
+encoded little-endian after the base form payload. The decoder leaves both cursor and object unchanged on short input.
+This covers only the CLAS-specific appended bytes; it does not claim complete save-game compatibility.
 
 ## VTYP: one-byte voice type data
 

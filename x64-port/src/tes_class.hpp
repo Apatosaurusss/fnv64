@@ -4,6 +4,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <string>
+#include <vector>
 
 #include "form_base.hpp"
 
@@ -29,6 +30,12 @@ struct ClassFields
 };
 
 ClassFields decode_class(const std::uint8_t* payload, std::size_t size);
+
+// TESClass::SaveGame/LoadGame append four 32-bit skill IDs when change-mask bit 1 (value 2) is set.
+constexpr std::uint32_t kClassSkillsChangeMask = 2u;
+std::vector<std::uint8_t> encode_class_save_data(const ClassData& data, std::uint32_t changeFlags);
+bool apply_class_save_data(ClassData& data, const std::uint8_t* bytes, std::size_t size, std::size_t& cursor,
+                           std::uint32_t changeFlags) noexcept;
 
 class TESClass final : public FormBase
 {

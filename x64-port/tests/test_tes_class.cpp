@@ -144,3 +144,40 @@ TEST_CASE(class_factory_registers_clas_type_7)
     CHECK_EQ(static_cast<TESClass*>(form)->full_name(), std::string("Test"));
     form->~FormBase();
 }
+
+TEST_CASE(class_save_data_uses_four_little_endian_skill_ids)
+{
+    ClassData source;
+    source.taggedSkills = {{0x01020304, -2, 0, 0x12345678}};
+    const auto encoded = encode_class_save_data(source, kClassSkillsChangeMask);
+    const std::vector<std::uint8_t> expected{4, 3, 2, 1, 0xfe, 0xff, 0xff, 0xff,
+                                             0, 0, 0, 0, 0x78, 0x56, 0x34, 0x12};
+    CHECK_EQ(encoded, expected);
+    CHECK(encode_class_save_data(source, 0).empty());
+}
+
+TEST_CASE(class_save_data_decodes_atomically_and_respects_change_mask)
+{
+    ClassData restored;
+    restored.taggedSkills = {{9, 8, 7, 6}};
+    const std::vector<std::uint8_t> bytes{0xaa, 4, 3, 2, 1, 0xfe, 0xff, 0xff, 0xff,
+                                          0, 0, 0, 0, 0x78, 0x56, 0x34, 0x12, 0xbb};
+    std::size_t cursor = 1;
+    CHECK(apply_class_save_data(restored, bytes.data(), bytes.size(), cursor, kClassSkillsChangeMask));
+    CHECK_EQ(cursor, 17u);
+    CHECK_EQ(restored.taggedSkills[0], 0x01020304);
+    CHECK_EQ(restored.taggedSkills[1], -2);
+    CHECK_EQ(restored.taggedSkills[2], 0);
+    CHECK_EQ(restored.taggedSkills[3], 0x12345678);
+
+    const auto previousSkills = restored.taggedSkills;
+    const auto previousCursor = cursor;
+    CHECK(apply_class_save_data(restored, bytes.data(), bytes.size(), cursor, 0));
+    CHECK_EQ(cursor, previousCursor);
+    CHECK_EQ(restored.taggedSkills, previousSkills);
+
+    cursor = bytes.size() - 4;
+    CHECK(!apply_class_save_data(restored, bytes.data(), bytes.size(), cursor, kClassSkillsChangeMask));
+    CHECK_EQ(cursor, bytes.size() - 4);
+    CHECK_EQ(restored.taggedSkills, previousSkills);
+}
