@@ -7,6 +7,8 @@
 #include "tes_object_cont.hpp"
 #include "tes_object_clot.hpp"
 #include "tes_object_flor.hpp"
+#include "tes_object_flst.hpp"
+#include "tes_object_mstt.hpp"
 #include "tes_object_refr.hpp"
 #include "tes_object_term.hpp"
 #include "tes_grass.hpp"
@@ -176,6 +178,8 @@ void register_builtin_forms()
     register_misc_form();
     register_eyes_form();
     register_flor_form();
+    register_flst_form();
+    register_mstt_form();
     register_grass_form();
     register_refr_form();
     register_term_form();
