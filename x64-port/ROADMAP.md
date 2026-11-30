@@ -17,8 +17,23 @@ retail evidence passes.
 
 **Deliverable**: the decision and code for how x64 owns forms, plus the type-tagged registry wired to the factory table.
 
-The open decision: the reference has **no refcount**; `TESObject::AcquireReference`/`DecRef`/`GetRefCount` are declared
-and implemented nowhere. Three options, to be settled before code:
+The decision (settled 2026-11-30): **hybrid — mirror the engine for identity and lifetime, own the storage in an x64
+arena.** The reasons:
+
+- the save format and every reference in the tree assume the engine's rules: `iFormID` is 32 bits, an override is keyed
+  by FormID, deletion is caller-driven, and `~TESForm` unregisters nothing. An owning store that decided lifetime by
+  handle would change what a save round trip means;
+- the engine's registries are lookup indexes, not owners, so there is nothing to gain by making the port's registry own
+  anything;
+- the one thing the engine cannot give us — a form address that survives above 4 GiB — is the allocator's business, and
+  the allocator is already ported (`src/fixed_pool.*`, `src/heap_arena.*`). A type-erased arena that allocates
+  `sizeof(T)` through that path and runs the virtual destructor preserves the engine's sequence in a different address
+  space;
+- swapping the arena later does not touch callers, whereas swapping the identity rules would touch every loader.
+
+So: `FormStore` stays the index; `FormBase` carries the engine's fields and a virtual destructor; `FormArena` allocates
+and destroys through `PooledAllocator`; and `FormRegistry` performs the engine's sequence (unregister by
+`SetFormID(0)`, remove from the index, run the destructor, free). The options that were considered, for the record:
 
 - **mirror the engine** — registry indexes, deletion explicit (`SetFormID(0)` → remove → deleting destructor → free);
 - **owning store** — `FormStore`/arena owns forms, handles are the only references;
