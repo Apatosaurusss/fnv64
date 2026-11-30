@@ -89,14 +89,25 @@ Each subsystem the playable slice needs has a document with addresses, sizes, ca
 
 | Document | Covers |
 | --- | --- |
+| `ROADMAP.md` | the eleven work packages, their inputs, deliverables and acceptance tests |
+| `FEASIBILITY.md` | whether the unproven part can be built: probe results and the one genuine wall |
 | `ALIASES.md` | the recipe's symbol bindings, which address-only routines are proven, and the probe method |
 | `PORTING_MAP.md` | the classification rules and the `TESFile` worked example |
 | `ABI_AUDIT.md` | the reference tree's debt and the x64 target's current state |
 | `ALLOCATOR.md` | heaps, pools, scrap, locks, TLS, and the `ptr >> 24` pool invariant |
 | `FORMS.md` | `TESForm` layout, the 121-entry type table, the 104-case factory, registries, explicit deletion |
 | `SAVELOAD.md` | the two-pass change-form load, buffer layouts, payload order, and two gaps in the port's save code |
+| `SAVEWRITE.md` | the save-writer buffers, the walk, and the invariants a byte-exact writer must reproduce |
 | `SCRIPT.md` | bytecode, the hybrid dispatch and its three static tables, instance layouts, event flags |
+| `CONDITIONS.md` | condition evaluation through the command table, magic/effects, and the archetype factory |
 | `RENDERER.md` | device creation, the frame chain, the HLSL path, and what is replaceable versus entangled |
 | `WORLD.md` | cells, references, the grid, terrain and LOD, navmesh, and where four subsystems meet |
+| `UI.md` | tiles, menus, the XML parser, input routing, and why the UI never calls D3D9 directly |
+| `ANIMATION.md` | controller/sequence state machine, blending, skinning at draw time, save-visible state |
+| `AUDIO.md` | DirectSound device, PCM/Ogg paths, the DirectShow music graph, and Bink video |
+| `PHYSICS.md` | Havok 7.1 world, entity integration, step loop, and where the engine-side bytes are |
+| `AI.md` | the AI thread loop, combat chain, detection, pathfinding, and the threading surface |
+| `CHARACTER.md` | actor/player layouts, actor values, inventory ownership, movement, and the shortest walkable path |
+| `QUESTS.md` | quest stages without a story manager, dialogue selection, and the voice path |
 | `PLATFORM.md` | the import inventory and the DLL groups a port must answer |
 | `METHODS.md` | the verification rules taken from the other ports, and the planted-fault bar |
