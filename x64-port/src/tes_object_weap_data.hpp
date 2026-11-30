@@ -34,3 +34,46 @@ struct WeaponDnamResult
 // Matches the retail TESObjectWEAP::LoadForm DNAM copy defaults and form-version animation migration for little-endian
 // Windows plugin data. Endian conversion for Xbox data is outside this parser.
 WeaponDnamResult decode_weapon_dnam(const std::uint8_t* bytes, std::size_t size, std::uint32_t formVersion);
+
+// CRDT and VATS use fixed x86 wire widths. Their spell pointer slots remain FormIDs in this representation.
+struct WeaponCriticalBlock
+{
+    static constexpr std::size_t kWireSize = 16;
+    std::array<std::uint8_t, kWireSize> wire{};
+
+    WeaponCriticalBlock() noexcept;
+    std::uint16_t damage() const noexcept;
+    float chance_multiplier() const noexcept;
+    bool effect_on_death() const noexcept { return wire[8] != 0; }
+    FormId effect_id() const noexcept;
+};
+
+struct WeaponVatsBlock
+{
+    static constexpr std::size_t kWireSize = 20;
+    std::array<std::uint8_t, kWireSize> wire{};
+
+    WeaponVatsBlock() noexcept;
+    FormId attack_spell_id() const noexcept;
+    float skill() const noexcept;
+    float damage_multiplier() const noexcept;
+    float action_point_cost() const noexcept;
+    bool silent() const noexcept { return wire[16] != 0; }
+    bool mod_required() const noexcept { return wire[17] != 0; }
+    std::uint8_t flags() const noexcept { return wire[18]; }
+};
+
+struct WeaponCriticalResult
+{
+    WeaponCriticalBlock data;
+    std::string error;
+};
+
+struct WeaponVatsResult
+{
+    WeaponVatsBlock data;
+    std::string error;
+};
+
+WeaponCriticalResult decode_weapon_critical(const std::uint8_t* bytes, std::size_t size);
+WeaponVatsResult decode_weapon_vats(const std::uint8_t* bytes, std::size_t size);

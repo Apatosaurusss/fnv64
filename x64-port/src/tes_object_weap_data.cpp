@@ -63,6 +63,19 @@ bool valid_resistance(std::int32_t value) noexcept
         return false;
     }
 }
+
+template <std::size_t N>
+bool copy_fixed_chunk(std::array<std::uint8_t, N>& destination, const std::uint8_t* bytes, std::size_t size)
+{
+    if (bytes == nullptr && size != 0)
+        return false;
+    const std::size_t copied = size > N ? N - 1 : size;
+    if (copied != 0)
+        std::copy_n(bytes, copied, destination.begin());
+    if (size > N)
+        destination.back() = 0;
+    return true;
+}
 } // namespace
 
 FormId WeaponDnam::projectile_id() const noexcept
@@ -154,5 +167,67 @@ WeaponDnamResult decode_weapon_dnam(const std::uint8_t* bytes, std::size_t size,
 
     if (static_cast<std::int8_t>(wire[0]) >= 14)
         wire[0] = 0;
+    return result;
+}
+
+WeaponCriticalBlock::WeaponCriticalBlock() noexcept
+{
+    write_float(wire.data() + 4, 1.0f);
+    wire[8] = 1; // TESObjectWEAP::ResetFormData defaults m_bEffectOnDeath to true.
+}
+
+std::uint16_t WeaponCriticalBlock::damage() const noexcept
+{
+    return static_cast<std::uint16_t>(wire[0]) | (static_cast<std::uint16_t>(wire[1]) << 8);
+}
+
+float WeaponCriticalBlock::chance_multiplier() const noexcept
+{
+    return read_float(wire.data() + 4);
+}
+
+FormId WeaponCriticalBlock::effect_id() const noexcept
+{
+    return read_u32(wire.data() + 12);
+}
+
+WeaponVatsBlock::WeaponVatsBlock() noexcept
+{
+    wire[16] = 1; // TESObjectWEAP::ResetFormData defaults bSilent to true.
+}
+
+FormId WeaponVatsBlock::attack_spell_id() const noexcept
+{
+    return read_u32(wire.data());
+}
+
+float WeaponVatsBlock::skill() const noexcept
+{
+    return read_float(wire.data() + 4);
+}
+
+float WeaponVatsBlock::damage_multiplier() const noexcept
+{
+    return read_float(wire.data() + 8);
+}
+
+float WeaponVatsBlock::action_point_cost() const noexcept
+{
+    return read_float(wire.data() + 12);
+}
+
+WeaponCriticalResult decode_weapon_critical(const std::uint8_t* bytes, std::size_t size)
+{
+    WeaponCriticalResult result;
+    if (!copy_fixed_chunk(result.data.wire, bytes, size))
+        result.error = "WEAP CRDT has a null payload";
+    return result;
+}
+
+WeaponVatsResult decode_weapon_vats(const std::uint8_t* bytes, std::size_t size)
+{
+    WeaponVatsResult result;
+    if (!copy_fixed_chunk(result.data.wire, bytes, size))
+        result.error = "WEAP VATS has a null payload";
     return result;
 }

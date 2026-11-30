@@ -304,7 +304,9 @@ The x64 tree now has a standalone fixed-width DNAM decoder in `tes_object_weap_d
 block as bytes, exposes the projectile slot as a 32-bit `FormId`, preserves the 0.1/0.5 default fire delays for short
 chunks, and reproduces the <12 and <14 attack-animation migrations. For current records it also applies the source's
 grip, limb multiplier, skill, resistance, and signed weapon-type validation. The decoder tests these branches with
-synthetic payloads; GOG WEAP records are not yet constructed through the form factory. This is only the DNAM data
+synthetic payloads. The same module now decodes the 16-byte `CRDT` and 20-byte `VATS` blocks with explicit 32-bit
+spell FormIDs, while retaining the reference constructor defaults and fixed-chunk copy behavior. These decoders have
+synthetic tests; GOG WEAP records are not yet constructed through the form factory. This is only the fixed data-block
 slice: full WEAP subrecords, construction, runtime behavior, and save payload remain open.
 
 ## VTYP: one-byte voice type data

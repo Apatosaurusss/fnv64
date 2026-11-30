@@ -83,3 +83,52 @@ TEST_CASE(weapon_dnam_matches_chunk_copy_truncation_and_rejects_bad_legacy_size)
     CHECK(!decode_weapon_dnam(longBytes.data(), longBytes.size(), 13).error.empty());
     CHECK(!decode_weapon_dnam(nullptr, 1, 14).error.empty());
 }
+
+TEST_CASE(weapon_critical_block_preserves_spell_form_id_and_reference_defaults)
+{
+    std::vector<std::uint8_t> bytes(WeaponCriticalBlock::kWireSize);
+    bytes[0] = 0x34;
+    bytes[1] = 0x12;
+    put_u32(bytes, 4, 0x3fc00000u); // 1.5f
+    bytes[8] = 0;
+    put_u32(bytes, 12, 0x12345678u);
+    const auto decoded = decode_weapon_critical(bytes.data(), bytes.size());
+    CHECK(decoded.error.empty());
+    CHECK_EQ(decoded.data.damage(), 0x1234u);
+    CHECK_EQ(decoded.data.chance_multiplier(), 1.5f);
+    CHECK_EQ(decoded.data.effect_on_death(), false);
+    CHECK_EQ(decoded.data.effect_id(), 0x12345678u);
+
+    const std::vector<std::uint8_t> shortBytes{7, 0};
+    const auto shortDecoded = decode_weapon_critical(shortBytes.data(), shortBytes.size());
+    CHECK_EQ(shortDecoded.data.damage(), 7u);
+    CHECK_EQ(shortDecoded.data.chance_multiplier(), 1.0f);
+    CHECK_EQ(shortDecoded.data.effect_on_death(), true);
+}
+
+TEST_CASE(weapon_vats_block_preserves_spell_form_id_flags_and_defaults)
+{
+    std::vector<std::uint8_t> bytes(WeaponVatsBlock::kWireSize);
+    put_u32(bytes, 0, 0x87654321u);
+    put_u32(bytes, 4, 0x41200000u);  // 10.0f
+    put_u32(bytes, 8, 0x3f800000u);  // 1.0f
+    put_u32(bytes, 12, 0x40a00000u); // 5.0f
+    bytes[16] = 0;
+    bytes[17] = 1;
+    bytes[18] = 0xa5;
+    const auto decoded = decode_weapon_vats(bytes.data(), bytes.size());
+    CHECK(decoded.error.empty());
+    CHECK_EQ(decoded.data.attack_spell_id(), 0x87654321u);
+    CHECK_EQ(decoded.data.skill(), 10.0f);
+    CHECK_EQ(decoded.data.damage_multiplier(), 1.0f);
+    CHECK_EQ(decoded.data.action_point_cost(), 5.0f);
+    CHECK_EQ(decoded.data.silent(), false);
+    CHECK_EQ(decoded.data.mod_required(), true);
+    CHECK_EQ(decoded.data.flags(), 0xa5u);
+
+    const std::vector<std::uint8_t> shortBytes{1, 2, 3, 4};
+    const auto shortDecoded = decode_weapon_vats(shortBytes.data(), shortBytes.size());
+    CHECK_EQ(shortDecoded.data.attack_spell_id(), 0x04030201u);
+    CHECK_EQ(shortDecoded.data.silent(), true);
+    CHECK(!decode_weapon_vats(nullptr, 1).error.empty());
+}
