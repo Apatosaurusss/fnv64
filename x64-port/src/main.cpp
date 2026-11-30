@@ -1,4 +1,5 @@
 #include <algorithm>
+#include <array>
 #include <charconv>
 #include <cstdint>
 #include <cstdlib>
@@ -19,8 +20,11 @@
 
 #include "bsa_header.hpp"
 #include "bsa_hash.hpp"
+#include "form_factory.hpp"
 #include "form_load.hpp"
+#include "form_load_order.hpp"
 #include "form_registry.hpp"
+#include "form_type.hpp"
 #include "load_order.hpp"
 #include "monitor_ticks.hpp"
 #include "tes_object_stat.hpp"
@@ -850,7 +854,7 @@ int main(int argc, char** argv)
             const bool hasModel = !fields.model.empty();
             StatJob job{std::move(fields)};
             const auto flags = loaded_form_flags(record.flags, false, fileIsMaster, true);
-            const auto handle = registry.create(record.formId, 32, flags, sizeof(TESObjectSTAT), make_stat, &job);
+            const auto handle = registry.create(record.formId, TESObjectSTAT::kFormType, flags, sizeof(TESObjectSTAT), make_stat, &job);
             if (handle == kInvalidHandle)
             {
                 ++failed;
@@ -893,6 +897,202 @@ int main(int argc, char** argv)
             std::cout << "first stat without MODL: 0x" << std::hex << firstMissingModel << std::dec << '\n';
 
         // Deletion is the engine's sequence, run here over every form so the run ends with nothing live.
+        std::size_t destroyed = 0;
+        for (const auto id : registry.ids())
+            if (registry.destroy_by_id(id))
+                ++destroyed;
+        registry.flush_deletions();
+        std::cout << "destroyed " << destroyed << " forms, arena live bytes " << registry.arena().live_bytes()
+                  << '\n';
+        return destroyed == loaded && registry.arena().live_bytes() == 0 ? 0 : 1;
+    }
+
+    if (argc == 3 && command == "--check-ported-forms")
+    {
+        register_builtin_forms();
+        const auto index = index_plugin(argv[2]);
+        if (!index.error.empty())
+        {
+            std::cerr << index.error << '\n';
+            return 1;
+        }
+
+        std::array<std::size_t, form_type::kCount> decoded{};
+        std::array<std::size_t, form_type::kCount> rejected{};
+        std::size_t supportedRecords = 0;
+        std::size_t failures = 0;
+        std::string firstError;
+        std::vector<std::string> rejectedRecords;
+        for (const auto& record : index.records)
+        {
+            const auto type = form_type::from_signature(
+                static_cast<std::uint8_t>(record.type[0]) |
+                (static_cast<std::uint32_t>(static_cast<std::uint8_t>(record.type[1])) << 8) |
+                (static_cast<std::uint32_t>(static_cast<std::uint8_t>(record.type[2])) << 16) |
+                (static_cast<std::uint32_t>(static_cast<std::uint8_t>(record.type[3])) << 24));
+            const auto size = port_form_size(type);
+            if (size == 0 || !form_constructor(type))
+                continue;
+
+            ++supportedRecords;
+            const auto payload = read_plugin_record(argv[2], record);
+            if (!payload.error.empty())
+            {
+                ++rejected[type];
+                ++failures;
+                if (firstError.empty())
+                    firstError = std::string(record.type.data(), record.type.size()) + ": " + payload.error;
+                std::ostringstream detail;
+                detail << std::string(record.type.data(), record.type.size()) << " 0x" << std::hex << record.formId;
+                rejectedRecords.push_back(detail.str());
+                continue;
+            }
+
+            std::vector<std::max_align_t> storage((size + sizeof(std::max_align_t) - 1) / sizeof(std::max_align_t));
+            const char* error = nullptr;
+            auto* form = construct_form(type, storage.data(), payload.bytes.data(), payload.bytes.size(), &error);
+            if (!form)
+            {
+                ++rejected[type];
+                ++failures;
+                if (firstError.empty())
+                    firstError = std::string(record.type.data(), record.type.size()) + ": " +
+                                 (error ? error : "constructor rejected record");
+                std::ostringstream detail;
+                detail << std::string(record.type.data(), record.type.size()) << " 0x" << std::hex << record.formId;
+                rejectedRecords.push_back(detail.str());
+                continue;
+            }
+            ++decoded[type];
+            form->~FormBase();
+        }
+
+        std::cout << "Supported retail records: " << supportedRecords << ", decoded: " << (supportedRecords - failures)
+                  << ", rejected: " << failures << '\n';
+        for (std::uint8_t type = 0; type < form_type::kCount; ++type)
+        {
+            if (decoded[type] || rejected[type])
+                std::cout << form_type::name(type) << ": " << decoded[type] << " decoded, " << rejected[type]
+                          << " rejected\n";
+        }
+        if (!firstError.empty())
+            std::cerr << "First rejection: " << firstError << '\n';
+        for (const auto& rejectedRecord : rejectedRecords)
+            std::cerr << "Rejected record: " << rejectedRecord << '\n';
+        return failures == 0 ? 0 : 1;
+    }
+
+    if (argc >= 3 && command == "--index-loaded-stats")
+    {
+        register_builtin_forms();
+        const std::vector<std::string> paths(argv + 2, argv + argc);
+        FormRegistry registry;
+        const auto stats = load_order_stats(registry, paths);
+        if (!stats.error.empty())
+        {
+            std::cerr << stats.error << '\n';
+            return 1;
+        }
+        std::cout << "plugins: " << stats.plugins << ", STAT records: " << stats.records
+                  << ", created: " << stats.created << ", overrides: " << stats.overrides
+                  << ", failed: " << stats.failed << ", type mismatches: " << stats.typeMismatches
+                  << ", reserved ids: " << stats.reservedIds << '\n';
+        if (!stats.firstError.empty())
+            std::cout << "first failure: " << stats.firstError << '\n';
+        std::cout << "live forms: " << registry.live_forms() << '\n';
+
+        std::size_t destroyed = 0;
+        for (const auto id : registry.ids())
+            if (registry.destroy_by_id(id))
+                ++destroyed;
+        registry.flush_deletions();
+        std::cout << "destroyed " << destroyed << " forms, arena live bytes " << registry.arena().live_bytes()
+                  << '\n';
+        return registry.live_forms() == 0 && registry.arena().live_bytes() == 0 ? 0 : 1;
+    }
+
+    if (argc == 4 && command == "--index-forms")
+    {
+        // A generic validator: any type that registered a constructor and a port size, loaded from one plugin.
+        register_builtin_forms();
+        if (std::string_view(argv[3]).size() != 4)
+        {
+            std::cerr << "Expected a four-character record signature\n";
+            return 2;
+        }
+        char sig[5] = {argv[3][0], argv[3][1], argv[3][2], argv[3][3], 0};
+        const std::uint8_t formType = form_type::from_signature(form_type::pack_signature(sig));
+        const auto portSize = port_form_size(formType);
+        const auto construct = form_constructor(formType);
+        if (!construct || portSize == 0)
+        {
+            std::cerr << "Type " << sig << " has no ported constructor with a size\n";
+            return 1;
+        }
+
+        const auto index = index_plugin(argv[2]);
+        if (!index.error.empty())
+        {
+            std::cerr << index.error << '\n';
+            return 1;
+        }
+        const bool fileIsMaster = (index.metadata.header.recordFlags & kFormMasterFlag) != 0;
+
+        struct FormJob
+        {
+            const void* payload;
+            std::size_t bytes;
+            FormConstructor construct;
+        };
+        const auto run = [](void* memory, void* user) -> FormBase* {
+            auto* job = static_cast<FormJob*>(user);
+            return job->construct(memory, job->payload, job->bytes);
+        };
+
+        FormRegistry registry;
+        std::size_t records = 0, loaded = 0, failed = 0;
+        std::string firstError;
+        std::string sample;
+
+        for (const auto& record : index.records)
+        {
+            if (record.type != std::array<char, 4>{sig[0], sig[1], sig[2], sig[3]})
+                continue;
+            ++records;
+            const auto payload = read_plugin_record(argv[2], record);
+            if (!payload.error.empty())
+            {
+                ++failed;
+                if (firstError.empty())
+                    firstError = payload.error;
+                continue;
+            }
+            FormJob job{payload.bytes.data(), payload.bytes.size(), construct};
+            const auto flags = loaded_form_flags(record.flags, false, fileIsMaster, true);
+            const auto handle = registry.create(record.formId, formType, flags, portSize, run, &job);
+            if (handle == kInvalidHandle)
+            {
+                ++failed;
+                if (firstError.empty())
+                    firstError = "constructor rejected the record";
+                continue;
+            }
+            ++loaded;
+            if (sample.empty())
+            {
+                char line[256];
+                std::snprintf(line, sizeof(line), "0x%08x type %u flags 0x%x bytes %zu", record.formId, formType,
+                              flags, registry.arena().bytes_of(registry.get(handle)));
+                sample = line;
+            }
+        }
+
+        std::cout << sig << " records: " << records << ", loaded " << loaded << ", failed " << failed << '\n';
+        if (!firstError.empty())
+            std::cout << "first failure: " << firstError << '\n';
+        if (!sample.empty())
+            std::cout << "sample: " << sample << '\n';
+
         std::size_t destroyed = 0;
         for (const auto id : registry.ids())
             if (registry.destroy_by_id(id))
@@ -1433,6 +1633,9 @@ int main(int argc, char** argv)
                   << "       fnv64_x64 --find-loaded-form <hex-form-id> <plugins-in-order...>\n"
                   << "       fnv64_x64 --index-loaded-forms <hex-form-id> <plugins-in-order...>\n"
                   << "       fnv64_x64 --index-stats <plugin.esm>\n"
+                  << "       fnv64_x64 --index-forms <plugin.esm> <SIGNATURE>\n"
+                  << "       fnv64_x64 --check-ported-forms <plugin.esm>\n"
+                  << "       fnv64_x64 --index-loaded-stats <plugins-in-order...>\n"
                   << "       fnv64_x64 --inspect-bsa <archive.bsa>\n"
                   << "       fnv64_x64 --list-bsa <archive.bsa>\n"
                   << "       fnv64_x64 --check-bsa <archive.bsa>\n"

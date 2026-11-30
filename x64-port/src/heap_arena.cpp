@@ -25,9 +25,13 @@ HeapArena::HeapArena(std::size_t reserveBytes, std::size_t initialBytes) noexcep
     if (reserve_ == 0)
         return;
 
-    initial_ = std::max(initialBytes, page_);
-    initial_ = ((initial_ + page_ - 1) / page_) * page_;
-    initial_ = std::min(initial_, reserve_);
+    initial_ = std::min(std::max(initialBytes, page_), reserve_);
+    const std::size_t initialRemainder = initial_ % page_;
+    if (initialRemainder)
+    {
+        const std::size_t padding = page_ - initialRemainder;
+        initial_ = padding > reserve_ - initial_ ? reserve_ : initial_ + padding;
+    }
 
     if (!pages_.commit(0, initial_))
         return;
@@ -38,7 +42,7 @@ HeapArena::~HeapArena() = default;
 
 std::size_t HeapArena::payload_of(const Header* header) noexcept
 {
-    return header->sizeAndFlags & 0x0fffffffu;
+    return header->sizeAndFlags & kPayloadMask;
 }
 
 std::size_t HeapArena::total_of(const Header* header) noexcept
@@ -131,14 +135,21 @@ HeapArena::Header* HeapArena::find_free(std::size_t payload) noexcept
 
 bool HeapArena::grow(std::size_t needed) noexcept
 {
+    if (needed > std::numeric_limits<std::size_t>::max() - used_)
+        return false;
     const std::size_t required = used_ + needed;
     if (required <= extent_)
         return true;
     if (required > reserve_)
         return false;
 
-    std::size_t target = (required + page_ - 1) / page_ * page_;
-    target = std::min(target, reserve_);
+    std::size_t target = required;
+    const std::size_t remainder = target % page_;
+    if (remainder)
+    {
+        const std::size_t padding = page_ - remainder;
+        target = padding > reserve_ - target ? reserve_ : target + padding;
+    }
     if (!pages_.commit(extent_, target - extent_))
         return false;
     extent_ = target;
@@ -169,8 +180,10 @@ std::size_t HeapArena::largest_free_block() const noexcept
 
 void* HeapArena::allocate(std::size_t bytes) noexcept
 {
+    if (bytes > kPayloadMask - (kAlignment - 1))
+        return nullptr;
     std::size_t payload = bytes <= kMinimumBlock ? kMinimumBlock : (bytes + kAlignment - 1) & ~(kAlignment - 1);
-    if (payload > 0x0fffffffu)
+    if (payload > kPayloadMask)
         return nullptr;
 
     if (Header* block = find_free(payload))
@@ -182,8 +195,8 @@ void* HeapArena::allocate(std::size_t bytes) noexcept
         {
             auto* remainder = reinterpret_cast<Header*>(reinterpret_cast<std::byte*>(block) + kHeaderSize + payload);
             remainder->previous = block;
-            remainder->sizeAndFlags = static_cast<std::uint32_t>(available - payload - kHeaderSize);
-            block->sizeAndFlags = static_cast<std::uint32_t>(payload) | (block->sizeAndFlags & 0xf0000000u);
+            remainder->sizeAndFlags = available - payload - kHeaderSize;
+            block->sizeAndFlags = payload | (block->sizeAndFlags & kFlagMask);
 
             if (block == tail_)
                 tail_ = remainder;
@@ -201,7 +214,7 @@ void* HeapArena::allocate(std::size_t bytes) noexcept
 
     auto* block = reinterpret_cast<Header*>(pages_.base() + used_);
     block->previous = tail_;
-    block->sizeAndFlags = static_cast<std::uint32_t>(payload);
+    block->sizeAndFlags = payload;
     if (!head_)
         head_ = block;
     tail_ = block;
@@ -224,8 +237,8 @@ bool HeapArena::deallocate(void* memory) noexcept
     if (next && (next->sizeAndFlags & kFreeFlag))
     {
         remove_free(next);
-        block->sizeAndFlags = static_cast<std::uint32_t>(payload_of(block) + kHeaderSize + payload_of(next)) |
-                              (block->sizeAndFlags & 0xf0000000u);
+        block->sizeAndFlags = (payload_of(block) + kHeaderSize + payload_of(next)) |
+                              (block->sizeAndFlags & kFlagMask);
         if (next == tail_)
             tail_ = block;
         else
@@ -237,9 +250,8 @@ bool HeapArena::deallocate(void* memory) noexcept
         if (previous->sizeAndFlags & kFreeFlag)
         {
             remove_free(previous);
-            previous->sizeAndFlags =
-                static_cast<std::uint32_t>(payload_of(previous) + kHeaderSize + payload_of(block)) |
-                (previous->sizeAndFlags & 0xf0000000u);
+            previous->sizeAndFlags = (payload_of(previous) + kHeaderSize + payload_of(block)) |
+                                     (previous->sizeAndFlags & kFlagMask);
             if (block == tail_)
                 tail_ = previous;
             else
@@ -267,7 +279,14 @@ void HeapArena::release_pages() noexcept
 {
     if (extent_ <= initial_)
         return;
-    const std::size_t needed = std::max(initial_, (used_ + page_ - 1) / page_ * page_);
+    std::size_t needed = used_;
+    const std::size_t remainder = needed % page_;
+    if (remainder)
+    {
+        const std::size_t padding = page_ - remainder;
+        needed = padding > reserve_ - needed ? reserve_ : needed + padding;
+    }
+    needed = std::max(initial_, needed);
     if (needed >= extent_)
         return;
     if (!pages_.decommit(needed, extent_ - needed))

@@ -143,8 +143,12 @@ const ReferenceFormType* reference_form_type(std::uint8_t type) noexcept;
 // same dispatch with the entry added at runtime, so a type can be ported without touching the table.
 using FormConstructor = FormBase* (*)(void* memory, const void* record, std::size_t recordBytes);
 
-// One constructor per type; registering twice is refused. Returns false for a type with no factory case.
+// One constructor per type; registering twice is refused. Returns false for a type with no factory case. The portSize
+// form records sizeof(port class), which the generic loader needs because the port class is not the reference size.
 bool register_form_constructor(std::uint8_t type, FormConstructor construct) noexcept;
+bool register_form_constructor(std::uint8_t type, std::size_t portSize, FormConstructor construct) noexcept;
+std::size_t port_form_size(std::uint8_t type) noexcept;
+FormConstructor form_constructor(std::uint8_t type) noexcept;
 
 // Constructs `type` the way CreateFormOfType does. Null with no registered constructor; error is set in that case.
 FormBase* construct_form(std::uint8_t type, void* memory, const void* record, std::size_t recordBytes,

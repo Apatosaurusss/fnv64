@@ -3,6 +3,7 @@
 #include <array>
 #include <cstddef>
 #include <cstdint>
+#include <limits>
 
 #include "virtual_pages.hpp"
 
@@ -43,12 +44,12 @@ public:
     bool check_chain() const noexcept;
 
 private:
-    // A full pointer plus the size/flag word: 16 bytes on x64, where MemoryBlockHeader was 8. size is the payload, so
-    // a block occupies size + 16.
+    // A full pointer plus pointer-sized size/flags: 16 bytes on x64, where MemoryBlockHeader was 8. Four high bits are
+    // reserved for flags; the remaining bits hold the payload size, so a block occupies size + 16.
     struct Header
     {
         Header* previous;
-        std::uint32_t sizeAndFlags;
+        std::size_t sizeAndFlags;
     };
     struct FreeNode
     {
@@ -56,7 +57,11 @@ private:
         FreeNode* previous;
     };
 
-    static constexpr std::uint32_t kFreeFlag = 0x40000000u;
+    static constexpr std::size_t kSizeBits = std::numeric_limits<std::size_t>::digits;
+    static constexpr std::size_t kFlagBits = 4;
+    static constexpr std::size_t kFlagMask = (~std::size_t{0}) << (kSizeBits - kFlagBits);
+    static constexpr std::size_t kFreeFlag = std::size_t{1} << (kSizeBits - 2);
+    static constexpr std::size_t kPayloadMask = ~kFlagMask;
     static constexpr std::size_t kHeaderSize = sizeof(Header);
     // BaseAllocate raises anything <= 8 to 8, but a freed block must carry the engine's two free-list links, so the
     // port's smallest usable payload is 16; `size_of` then reports 16 where the engine reported 8.

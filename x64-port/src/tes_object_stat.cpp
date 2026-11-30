@@ -1,4 +1,19 @@
 #include "tes_object_stat.hpp"
+#include "tes_object_acti.hpp"
+#include "tes_object_ammo.hpp"
+#include "tes_object_ammo_effect.hpp"
+#include "tes_object_book.hpp"
+#include "tes_object_cont.hpp"
+#include "tes_object_door.hpp"
+#include "tes_global.hpp"
+#include "tes_eyes.hpp"
+#include "tes_furniture.hpp"
+#include "tes_menu_icon.hpp"
+#include "tes_voice_type.hpp"
+#include "tes_class.hpp"
+#include "tes_object_key.hpp"
+#include "tes_object_ligh.hpp"
+#include "tes_object_misc.hpp"
 
 #include <cmath>
 #include <cstring>
@@ -54,7 +69,23 @@ TESObjectSTAT::TESObjectSTAT(StatFields fields)
     : model_(std::move(fields.model)), bounds_(fields.bounds),
       passThroughSoundIndex_(fields.passThroughSoundIndex), randomSound_(fields.randomSound)
 {
-    set_form_type(32);
+    set_form_type(kFormType);
+}
+
+void TESObjectSTAT::reset() noexcept
+{
+    model_.clear();
+    bounds_ = {};
+    passThroughSoundIndex_ = 0xff;
+    randomSound_ = 0;
+}
+
+void TESObjectSTAT::assign(const StatFields& fields)
+{
+    model_ = fields.model;
+    bounds_ = fields.bounds;
+    passThroughSoundIndex_ = fields.passThroughSoundIndex;
+    randomSound_ = fields.randomSound;
 }
 
 StatFields decode_stat(const std::uint8_t* payload, std::size_t size)
@@ -123,5 +154,20 @@ FormBase* construct_stat_record(void* memory, const void* record, std::size_t re
 
 void register_builtin_forms()
 {
-    register_form_constructor(32, &construct_stat_record);
+    register_form_constructor(32, sizeof(TESObjectSTAT), &construct_stat_record);
+    register_global_form();
+    register_acti_form();
+    register_ammo_form();
+    register_ammo_effect_form();
+    register_book_form();
+    register_cont_form();
+    register_door_form();
+    register_key_form();
+    register_ligh_form();
+    register_misc_form();
+    register_eyes_form();
+    register_furniture_form();
+    register_menu_icon_form();
+    register_voice_type_form();
+    register_class_form();
 }

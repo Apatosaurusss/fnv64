@@ -45,7 +45,8 @@ StatFields decode_stat(const std::uint8_t* payload, std::size_t size);
 class TESObjectSTAT : public FormBase
 {
 public:
-    TESObjectSTAT() noexcept { set_form_type(32); }
+    static constexpr std::uint8_t kFormType = 32;
+    TESObjectSTAT() noexcept { set_form_type(kFormType); }
     explicit TESObjectSTAT(StatFields fields);
     ~TESObjectSTAT() override = default;
 
@@ -53,6 +54,11 @@ public:
     const BoundVolume& bounds() const noexcept { return bounds_; }
     std::uint8_t pass_through_sound_index() const noexcept { return passThroughSoundIndex_; }
     FormId random_sound() const noexcept { return randomSound_; }
+
+    // The override pair: ClearData/InitializeComponent then LoadForm. reset keeps the model's capacity; assign copies
+    // the later record's values over it.
+    void reset() noexcept;
+    void assign(const StatFields& fields);
 
 private:
     std::string model_;

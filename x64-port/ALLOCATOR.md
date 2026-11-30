@@ -120,20 +120,19 @@ offsets above 4 GiB) and `PageScratch` (bump allocation, power-of-two alignment 
 geometric commit growth, LIFO rewind, half-tail decommit with a 64 KB floor), plus `thread_scrap_heap()`. That is the
 `ScrapHeapBuffer` subset, already exercised by `--check-virtual-pages` and the unit suite.
 
-Not covered: the 64-buffer cache, `ScrapHeap::Size`, `AbstractHeap` (block headers, free lists, coalescing, bucket
-stats), `MemoryManager` failure handling and `ProcessMemoryProblem`, TLS heap contexts, `ZeroOverheadHeap`, and both
-lock types.
+Not covered: the 64-buffer cache, `ScrapHeap::Size`, `MemoryManager` failure handling and `ProcessMemoryProblem`, TLS
+heap contexts, `ZeroOverheadHeap`, and both lock types.
 
 `x64-port/src/fixed_pool.*` now covers the pool path: the 37 specs above, page-at-a-time commit, an intrusive free list
 overlaying the blocks, `block_capacity`/`blocks_in_use` statistics, and `PooledAllocator`, which rounds a request as
 `MemoryManager::Allocate` does and indexes the size table. `ptr >> 24` is replaced by an ownership check against the
 pool's committed range, so `size_of` answers the same question without an address-space layout.
 
-`x64-port/src/heap_arena.*` covers the heap behind it: an eight-byte-aligned block chain with a 28-bit size and flags
-in the header, first-fit allocation from 1024 size-class free lists (located through a bitmap instead of the engine's
-sub-bucket counters), splitting, neighbour coalescing, page commit on growth, and `CleanEnd` returning the free tail and
-decommitting every page above the initial commit. `PooledAllocator` falls back to it, so no CRT allocator remains in the
-routing path.
+`x64-port/src/heap_arena.*` covers the heap behind it: an eight-byte-aligned block chain with pointer-sized size and
+flags (60 payload bits on x64), first-fit allocation from 1024 size-class free lists (located through a bitmap instead
+of the engine's sub-bucket counters), splitting, neighbour coalescing, page commit on growth, and `CleanEnd` returning
+the free tail and decommitting every page above the initial commit. A regression case allocates a payload larger than
+the original 28-bit limit. `PooledAllocator` falls back to it, so no CRT allocator remains in the routing path.
 
 Two deliberate differences, both behavioural rather than structural: the header is 16 bytes because it holds a full
 pointer, so a split needs a 32-byte remainder (header plus two links), and the minimum payload is 16 for the same
