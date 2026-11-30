@@ -99,8 +99,19 @@ Block sizes, in call order:
 
 Reserves are 1-15 MiB each (`0x100000` to `0xf00000`), and the first three are 6, 5 and 4 MiB. Note the gaps: there is
 no pool for 60, 68, 84, 88, 108-116, 136-156, 168-184, 216-232, 296-384, 416-440, 464-476, 512-572, so a request that
-rounds to one of those sizes takes the heap path. The smallest pool is 8 bytes, which is also the width of a free-list
-link on x64; `CreateMemoryPool` rejects anything smaller.
+rounds to one of those sizes has no exact table entry and takes the `GetPoolForSize` retry described below. The smallest
+pool is 8 bytes, which is also the width of a free-list link on x64; `CreateMemoryPool` rejects anything smaller.
+
+Two corrections to that summary, both found by the allocation audit:
+
+- **A gap is not necessarily a heap allocation.** When the exact table entry is null, `MemoryManager::Allocate` calls
+  `MemoryPool::GetPoolForSize` (`0x00aa4960`), which rounds to a 16-byte boundary (`(size + 15) & ~15`); below 300 that
+  is the only retry, between 300 and 512 it also tries a 32-byte boundary, and 512-575 map to the 576-byte pool. So 60
+  goes to the 64-byte pool, 88 to the 96-byte pool, and 392 to the 400-byte pool. 112 really has no pool.
+- **The carving stride cannot be the block size on x64.** The reference carves at `blockSize` because its free-list link
+  is four bytes. On x64 the link is a pointer, so a 12-byte block would put an 8-byte link at 12, 24, 36 ... and half
+  the blocks would be 4-byte aligned. `FixedPool` rounds the stride up to 8 (`12 -> 16`) and charges the requested size;
+  `block_stride()` reports the difference.
 
 ## Already covered on x64
 

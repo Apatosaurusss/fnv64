@@ -26,6 +26,25 @@ TEST_CASE(pool_specs_match_the_shipped_table)
     CHECK_EQ(kPoolSpecs[0].reserveBytes, 0x600000u);     // the eight-byte pool is reserved at 6 MiB
 }
 
+TEST_CASE(fixed_pool_rounds_its_stride_to_the_link_width)
+{
+    // The reference carves at the block size because its free-list link is 4 bytes. On x64 the link is a pointer, so a
+    // 12-byte block must occupy 16 or half of them would be 4-byte aligned.
+    FixedPool pool({12, 0x1000});
+    CHECK_EQ(pool.block_size(), 12u);
+    CHECK_EQ(pool.block_stride(), 16u);
+    CHECK_EQ(pool.blocks_per_page(), 256u);
+
+    std::set<void*> seen;
+    for (int i = 0; i < 200; ++i)
+    {
+        auto* block = pool.allocate();
+        CHECK(block != nullptr);
+        CHECK_EQ(reinterpret_cast<std::uintptr_t>(block) % 8, 0u);
+        CHECK(seen.insert(block).second);
+    }
+}
+
 TEST_CASE(fixed_pool_reuses_the_last_freed_block)
 {
     FixedPool pool({16, 0x1000});   // one page, 256 blocks
@@ -85,9 +104,9 @@ TEST_CASE(fixed_pool_rejects_a_pointer_it_does_not_own)
 
 TEST_CASE(pooled_allocator_rounds_like_the_engine)
 {
-    // MemoryManager::Allocate keeps eight-byte multiples and rounds everything else up to four.
-    CHECK_EQ(PooledAllocator::round_size(0), 0u);
-    CHECK_EQ(PooledAllocator::round_size(1), 4u);
+    // MemoryManager::Allocate raises anything up to 8 to 8, keeps eight-byte multiples, and rounds the rest to four.
+    CHECK_EQ(PooledAllocator::round_size(0), 8u);
+    CHECK_EQ(PooledAllocator::round_size(1), 8u);
     CHECK_EQ(PooledAllocator::round_size(8), 8u);
     CHECK_EQ(PooledAllocator::round_size(9), 12u);
     CHECK_EQ(PooledAllocator::round_size(12), 12u);
@@ -99,26 +118,42 @@ TEST_CASE(pooled_allocator_routes_a_request_to_the_matching_pool)
 {
     PooledAllocator allocator;
 
-    // 9 rounds to 12, which has a pool; 60 rounds to 60, which the shipped table does not contain.
+    // 9 rounds to 12, which has a pool exactly.
     auto* twelve = allocator.allocate(9);
     CHECK(twelve != nullptr);
     CHECK(allocator.from_pool(twelve));
     CHECK_EQ(allocator.size_of(twelve), 12u);
 
-    auto* unpooled = allocator.allocate(60);
+    // 60 has no pool of its own, but MemoryPool::GetPoolForSize rounds it to 64 and that pool exists.
+    auto* rounded = allocator.allocate(60);
+    CHECK(rounded != nullptr);
+    CHECK(allocator.from_pool(rounded));
+    CHECK_EQ(allocator.size_of(rounded), 64u);
+    CHECK_EQ(allocator.pool_for(60)->block_size(), 64u);
+
+    // 88 (TESObjectSTAT's reference size) rounds to 96, which is a pool.
+    CHECK_EQ(allocator.pool_for(88)->block_size(), 96u);
+
+    // 112 has no exact pool and no 16-byte neighbour; below 300 the engine stops after the 16-byte attempt.
+    auto* unpooled = allocator.allocate(112);
     CHECK(unpooled != nullptr);
     CHECK_EQ(allocator.from_pool(unpooled), false);
-    // MemoryManager rounds to 4, then AbstractHeap rounds again to its 8-byte alignment, so 60 is charged 64.
-    CHECK_EQ(allocator.size_of(unpooled), 64u);
+    CHECK_EQ(allocator.size_of(unpooled), 112u);
+    CHECK(allocator.pool_for(112) == nullptr);
+
+    // Between 300 and 512 a 32-byte boundary is tried as well: 392 finds the 400-byte pool.
+    CHECK_EQ(allocator.pool_for(392)->block_size(), 400u);
+
+    // 512..575 use the 576-byte pool.
+    CHECK_EQ(allocator.pool_for(520)->block_size(), 576u);
 
     auto* largest = allocator.allocate(596);
     CHECK(largest != nullptr);
     CHECK(allocator.from_pool(largest));
     CHECK_EQ(allocator.size_of(largest), 596u);
-    CHECK_EQ(allocator.pool_for(596)->block_size(), 596u);
-    CHECK(allocator.pool_for(60) == nullptr);
 
     CHECK(allocator.deallocate(twelve));
+    CHECK(allocator.deallocate(rounded));
     CHECK(allocator.deallocate(unpooled));
     CHECK(allocator.deallocate(largest));
 }
