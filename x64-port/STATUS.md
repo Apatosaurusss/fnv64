@@ -80,3 +80,23 @@ The x64 NiSkinPartition reader decodes bone palettes, vertex maps, weights, tria
 The x64 CPU skinning path uses NiSkinData or NiSkinPartition weights to blend positions and normals in skin space. The partition path requires vertex maps and preserves separate output vertices where partitions share a source vertex. Both paths weighted all 4,138 vertices across the ten GOG Caravan Pack armor shapes. The maximum difference between paths was 0.000024 game units at bind pose. Synthetic moved poses cover transform order, implicit and explicit palettes, and shared vertices with different weights. Animation-driven poses remain open.
 
 The KF reader retains sequence timing and track names and matches them by exact name to supported NIF scene objects. The retail radroach FastForward clip matched all 37 targets. The robobrain FastForward clip matched 32 of 55 against its skeleton. Its 23 tread track targets remain unresolved with that file. The matched tracks are ready for interpolator sampling.
+
+The x64 sampler evaluates compressed cubic B-spline transform channels. All 37 tracks from the GOG radroach FastForward clip sampled at mid-clip. The root translation Y moved from about -0.015 to 119.915. A synthetic curve checks signed decoding, an interior knot, endpoint clamping, and invalid handles. Applying sampled transforms to the skeleton and comparing numerical results against the x86 evaluator remain open.
+
+## Scoping documents
+
+Each subsystem the playable slice needs has a document with addresses, sizes, call chains and blockers:
+
+| Document | Covers |
+| --- | --- |
+| `ALIASES.md` | the recipe's symbol bindings, which address-only routines are proven, and the probe method |
+| `PORTING_MAP.md` | the classification rules and the `TESFile` worked example |
+| `ABI_AUDIT.md` | the reference tree's debt and the x64 target's current state |
+| `ALLOCATOR.md` | heaps, pools, scrap, locks, TLS, and the `ptr >> 24` pool invariant |
+| `FORMS.md` | `TESForm` layout, the 121-entry type table, the 104-case factory, registries, explicit deletion |
+| `SAVELOAD.md` | the two-pass change-form load, buffer layouts, payload order, and two gaps in the port's save code |
+| `SCRIPT.md` | bytecode, the hybrid dispatch and its three static tables, instance layouts, event flags |
+| `RENDERER.md` | device creation, the frame chain, the HLSL path, and what is replaceable versus entangled |
+| `WORLD.md` | cells, references, the grid, terrain and LOD, navmesh, and where four subsystems meet |
+| `PLATFORM.md` | the import inventory and the DLL groups a port must answer |
+| `METHODS.md` | the verification rules taken from the other ports, and the planted-fault bar |
