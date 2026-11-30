@@ -52,3 +52,16 @@ Two facts that the description alone got wrong here, both found by this comparis
   before the end, not two;
 - a file record hashes its **name**, not the folder path, so `menus\tutorial_menu.xml` hashes as `tutorial_menu` plus
   `.xml`.
+
+## Reading a body instead of calling it
+
+Not every question needs execution. `MemoryManager::SpecifyPools` (`0x00866770`) is 37 straight-line calls whose
+arguments are constants, so disassembly answers it exactly where a probe would have to build the whole memory manager
+first:
+
+```powershell
+python x64-port\tests\probe\disasm_range.py "C:\Program Files\GOG Galaxy\Games\Fallout New Vegas\FalloutNV.exe" 0x00866770 --bytes 0x700 --calls 0x00aa3cc0
+```
+
+That prints one line per call with the pushed arguments in push order, which yielded the 37 pool block sizes now in
+`x64-port/src/fixed_pool.hpp`. Use it for any address whose body is data or arithmetic rather than behaviour.

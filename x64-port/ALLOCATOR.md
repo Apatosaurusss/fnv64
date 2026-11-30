@@ -86,6 +86,22 @@ attempts. `RecursiveSpinLock` is never out of line — it is inlined into every 
   pause IO — before allowing `malloc`; `ZeroOverheadHeap::Deallocate` is a no-op; `MemoryManager` **exits the process**
   if the page file is under 512 MB.
 
+## The pool table, read from the image
+
+`MemoryManager::SpecifyPools` (`0x00866770`) is not reconstructed, but it is only 37 calls to
+`CreateMemoryPool` (`0x00aa3cc0`) with constant arguments, so disassembling the retail body gives the table exactly.
+Block sizes, in call order:
+
+```text
+8   12  16  20  24  28  32  36  40  44  48  52  56  64  72  76  80  92  96
+100 104 120 128 160 192 200 208 240 256 272 288 400 448 480 508 576 596
+```
+
+Reserves are 1-15 MiB each (`0x100000` to `0xf00000`), and the first three are 6, 5 and 4 MiB. Note the gaps: there is
+no pool for 60, 68, 84, 88, 108-116, 136-156, 168-184, 216-232, 296-384, 416-440, 464-476, 512-572, so a request that
+rounds to one of those sizes takes the heap path. The smallest pool is 8 bytes, which is also the width of a free-list
+link on x64; `CreateMemoryPool` rejects anything smaller.
+
 ## Already covered on x64
 
 `x64-port/src/virtual_pages.*` gives `VirtualPages` (page reserve/commit/decommit, bounds and page-multiple checks,
@@ -94,5 +110,11 @@ geometric commit growth, LIFO rewind, half-tail decommit with a 64 KB floor), pl
 `ScrapHeapBuffer` subset, already exercised by `--check-virtual-pages` and the unit suite.
 
 Not covered: the 64-buffer cache, `ScrapHeap::Size`, `AbstractHeap` (block headers, free lists, coalescing, bucket
-stats), `MemoryPool`, `MemoryManager` dispatch and `ProcessMemoryProblem`, TLS heap contexts, `ZeroOverheadHeap`, and
-both lock types.
+stats), `MemoryManager` failure handling and `ProcessMemoryProblem`, TLS heap contexts, `ZeroOverheadHeap`, and both
+lock types.
+
+`x64-port/src/fixed_pool.*` now covers the pool path: the 37 specs above, page-at-a-time commit, an intrusive free list
+overlaying the blocks, `block_capacity`/`blocks_in_use` statistics, and `PooledAllocator`, which rounds a request as
+`MemoryManager::Allocate` does and indexes the size table. `ptr >> 24` is replaced by an ownership check against the
+pool's committed range, so `size_of` answers the same question without an address-space layout. Unported: returning a
+fully free page to the reservation (`MemoryPool::FreePage`), and the heap and scrap paths behind the fallback.
