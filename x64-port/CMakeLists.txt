@@ -40,6 +40,7 @@ target_sources(fnv64_core PRIVATE
     src/save_change_writer.cpp
     src/tes_acoustic_space.cpp
     src/tes_actor_value.cpp
+    src/tes_caravan_deck.cpp
     src/tes_climate.cpp
     src/tes_debris.cpp
     src/tes_combat_style.cpp
@@ -49,6 +50,7 @@ target_sources(fnv64_core PRIVATE
     src/tes_effect_setting.cpp
     src/tes_enchantment.cpp
     src/tes_hair.cpp
+    src/tes_health_stage.cpp
     src/tes_idle_marker.cpp
     src/tes_image_space.cpp
     src/tes_impact_data.cpp
@@ -127,6 +129,7 @@ if(FNV64_BUILD_TESTS)
         tests/test_save_change_writer.cpp
         tests/test_acoustic_space.cpp
         tests/test_tes_actor_value.cpp
+        tests/test_tes_caravan_deck.cpp
         tests/test_debris.cpp
         tests/test_tes_climate.cpp
         tests/test_tes_combat_style.cpp
@@ -137,6 +140,7 @@ if(FNV64_BUILD_TESTS)
         tests/test_tes_enchantment.cpp
         tests/test_idle_marker.cpp
         tests/test_tes_hair.cpp
+        tests/test_health_stage.cpp
         tests/test_tes_image_space.cpp
         tests/test_tes_impact_data.cpp
         tests/test_tes_impact_data_set.cpp

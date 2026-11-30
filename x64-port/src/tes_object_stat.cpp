@@ -75,11 +75,13 @@
 #include "tes_object_term.hpp"
 #include "tes_load_screen.hpp"
 #include "tes_grass.hpp"
+#include "tes_health_stage.hpp"
 #include "tes_object_tree.hpp"
 #include "tes_object_door.hpp"
 #include "tes_global.hpp"
 #include "tes_camera_path.hpp"
 #include "tes_camera_shot.hpp"
+#include "tes_caravan_deck.hpp"
 #include "tes_debris.hpp"
 #include "tes_eyes.hpp"
 #include "tes_faction.hpp"
@@ -322,4 +324,6 @@ void register_builtin_forms()
     register_weap_form();
     register_weather_form();
     register_world_space_form();
+    register_caravan_deck_form();
+    register_health_stage_forms();
 }
