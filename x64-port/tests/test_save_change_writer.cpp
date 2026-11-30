@@ -1,7 +1,9 @@
 #include "save_change_writer.hpp"
 
+#include "save_index.hpp"
 #include "test_support.hpp"
 
+#include <algorithm>
 #include <cstdint>
 #include <string>
 #include <vector>
@@ -152,5 +154,218 @@ TEST_CASE(save_change_masks_unsupported_flags)
         CHECK(write_acti_change(out, 2, 0x6, 0x8, "Lamp"));     // masked down to 0x4
         CHECK_EQ(out[3], 0x04u);
         CHECK_EQ(out[9], 0x08u);                                 // name field only
+    }
+}
+
+namespace
+{
+void set_location_field(std::vector<std::uint8_t>& location, std::size_t offset, std::uint32_t value)
+{
+    for (unsigned shift = 0; shift < 32; shift += 8)
+        location[offset + shift / 8] = static_cast<std::uint8_t>(value >> shift);
+}
+
+std::uint32_t get_location_field(const std::vector<std::uint8_t>& location, std::size_t offset)
+{
+    return static_cast<std::uint32_t>(location[offset]) |
+           (static_cast<std::uint32_t>(location[offset + 1]) << 8) |
+           (static_cast<std::uint32_t>(location[offset + 2]) << 16) |
+           (static_cast<std::uint32_t>(location[offset + 3]) << 24);
+}
+
+SaveChangeSection make_section(std::uint32_t start, std::uint32_t end)
+{
+    SaveChangeSection section;
+    section.location.assign(110, 0);
+    set_location_field(section.location, 0x00, 0x200);
+    set_location_field(section.location, 0x04, 0x300);
+    set_location_field(section.location, 0x0c, start);
+    set_location_field(section.location, 0x10, end);
+    return section;
+}
+
+const std::vector<SaveChangeRecord>& four_type_records()
+{
+    static const std::vector<SaveChangeRecord> records{
+        {23, 0, 0x1, 0x8, 0, {}},
+        {22, 5, 0x3, 0x11223344u, 0xaabbccddu, {}},
+        {21, 2, 0x3, 0x100u, 7u, {}},
+        {12, 7, 0x4, 0, 0, "Test Name"},
+    };
+    return records;
+}
+} // namespace
+
+// Expected bytes are hand-written, not copied from the writers: STAT 15 + MISC 20 + LIGH 20 + ACTI 23 = 78 (0x4e).
+TEST_CASE(save_change_section_hand_bytes_cover_all_four_types)
+{
+    auto section = make_section(0x100, 0x100);
+    CHECK(assemble_save_change_section(section, 0x100, four_type_records()));
+
+    const std::vector<std::uint8_t> expected{
+        0x00, 0x00, 0x00, 0x01, 0x00, 0x00, 0x00, 0x17, 0x1b, 0x05, 0x08, 0x00, 0x00, 0x00, 0x7c,
+        0x00, 0x00, 0x05, 0x03, 0x00, 0x00, 0x00, 0x16, 0x1b, 0x0a, 0x44, 0x33, 0x22, 0x11, 0x7c,
+        0xdd, 0xcc, 0xbb, 0xaa, 0x7c,
+        0x00, 0x00, 0x02, 0x03, 0x00, 0x00, 0x00, 0x15, 0x1b, 0x0a, 0x00, 0x01, 0x00, 0x00, 0x7c,
+        0x07, 0x00, 0x00, 0x00, 0x7c,
+        0x00, 0x00, 0x07, 0x04, 0x00, 0x00, 0x00, 0x0c, 0x1b, 0x0d, 0x09, 0x00, 0x7c,
+        'T', 'e', 's', 't', ' ', 'N', 'a', 'm', 'e', 0x7c,
+    };
+    CHECK_EQ(section.bytes.size(), 78u);
+    CHECK(section.bytes == expected);
+    CHECK_EQ(section.count, 4u);
+    CHECK(section.error.empty());
+
+    // The section grew by 0x4e, so the two later offsets shift by the same amount.
+    CHECK_EQ(get_location_field(section.location, 0x0c), 0x100u);
+    CHECK_EQ(get_location_field(section.location, 0x10), 0x14eu);
+    CHECK_EQ(get_location_field(section.location, 0x1c), 4u);
+    CHECK_EQ(get_location_field(section.location, 0x00), 0x24eu);
+    CHECK_EQ(get_location_field(section.location, 0x04), 0x34eu);
+}
+
+TEST_CASE(save_change_section_round_trips_through_the_header_encoder)
+{
+    auto section = make_section(0x100, 0x100);
+    CHECK(assemble_save_change_section(section, 0x100, four_type_records()));
+
+    std::size_t at = 0;
+    for (std::uint32_t i = 0; i < section.count; ++i)
+    {
+        CHECK(at + 9 <= section.bytes.size());
+        SaveChangeForm form{};
+        form.reference = {section.bytes[at], section.bytes[at + 1], section.bytes[at + 2]};
+        form.changeFlags = static_cast<std::uint32_t>(section.bytes[at + 3]) |
+                           (static_cast<std::uint32_t>(section.bytes[at + 4]) << 8) |
+                           (static_cast<std::uint32_t>(section.bytes[at + 5]) << 16) |
+                           (static_cast<std::uint32_t>(section.bytes[at + 6]) << 24);
+        form.type = section.bytes[at + 7] & 0x3fu;
+        form.version = section.bytes[at + 8];
+        const auto width = static_cast<unsigned>(1u << (section.bytes[at + 7] >> 6));
+        form.lengthWidth = static_cast<std::uint8_t>(width);
+        CHECK(at + 9 + width <= section.bytes.size());
+        form.payloadSize = 0;
+        for (unsigned shift = 0; shift < 8 * width; shift += 8)
+            form.payloadSize |= static_cast<std::uint32_t>(section.bytes[at + 9 + shift / 8]) << shift;
+
+        const auto encoded = encode_save_change_header(form);
+        CHECK_EQ(encoded.size, 9u + width);
+        CHECK(std::equal(encoded.bytes.begin(), encoded.bytes.begin() + encoded.size,
+                         section.bytes.begin() + at));
+        at += encoded.size + form.payloadSize;
+    }
+    CHECK_EQ(at, section.bytes.size());
+}
+
+TEST_CASE(save_ref_resolution_covers_null_table_created_and_absent)
+{
+    const std::vector<std::uint32_t> table{0x00000100u, 0x00000200u, 0x00000100u};
+    CHECK(resolve_save_ref(table, 0) == 0u);
+    CHECK(resolve_save_ref(table, 0x100u) == 1u);  // duplicate: the first table slot is canonical
+    CHECK(resolve_save_ref(table, 0x200u) == 2u);
+    CHECK(!resolve_save_ref(table, 0x300u));
+    CHECK(resolve_save_ref(table, 0xff000001u) == 0x800001u);
+    CHECK(resolve_save_ref(table, 0xff000000u) == 0x800000u);
+    CHECK(resolve_save_ref(table, 0xff7fffffu) == 0xffffffu);
+    // A local value of 0x800000 or above cannot fit the created encoding, so it is an ordinary table lookup.
+    CHECK(!resolve_save_ref(table, 0xff800001u));
+    const std::vector<std::uint32_t> overflowLocal{0xff800001u};
+    CHECK(resolve_save_ref(overflowLocal, 0xff800001u) == 1u);
+}
+
+TEST_CASE(save_ref_resolution_stops_at_the_23_bit_table_index_boundary)
+{
+    std::vector<std::uint32_t> table;
+    table.reserve(0x800000);
+    table.assign(0x7fffff, 0x11111111u);
+    table[0x7ffffeu] = 0x22222222u;
+    CHECK(resolve_save_ref(table, 0x22222222u) == 0x7fffffu);
+    CHECK(!resolve_save_ref(table, 0x33333333u));
+
+    // Index 0x7fffff would encode as 0x800000, which the reader would treat as a created reference.
+    table.push_back(0x33333333u);
+    CHECK(!resolve_save_ref(table, 0x33333333u));
+}
+
+TEST_CASE(save_change_section_skips_records_the_writer_omits)
+{
+    auto section = make_section(0x100, 0x100);
+    const std::vector<SaveChangeRecord> records{
+        {23, 0, 0x2, 0x8, 0, {}},                                   // STAT with only the value bit: nothing to save
+        {22, 5, 0x3, 0x11223344u, 0xaabbccddu, {}},
+        {21, 2, 0x8, 0x100u, 7u, {}},                               // no applicable LIGH flag
+    };
+    CHECK(assemble_save_change_section(section, 0x100, records));
+
+    const std::vector<std::uint8_t> expected{0x00, 0x00, 0x05, 0x03, 0x00, 0x00, 0x00, 0x16, 0x1b, 0x0a,
+                                             0x44, 0x33, 0x22, 0x11, 0x7c, 0xdd, 0xcc, 0xbb, 0xaa, 0x7c};
+    CHECK(section.bytes == expected);
+    CHECK_EQ(section.count, 1u);
+    CHECK_EQ(get_location_field(section.location, 0x10), 0x114u);
+    CHECK_EQ(get_location_field(section.location, 0x1c), 1u);
+    CHECK_EQ(get_location_field(section.location, 0x00), 0x214u);
+    CHECK_EQ(get_location_field(section.location, 0x04), 0x314u);
+}
+
+TEST_CASE(save_change_section_rejects_malformed_blocks_and_records)
+{
+    {
+        SaveChangeSection section;  // no location block at all
+        CHECK(!assemble_save_change_section(section, 0x100, {}));
+        CHECK(section.error == "Save location block must be 110 bytes");
+        CHECK(section.bytes.empty());
+        CHECK_EQ(section.count, 0u);
+    }
+    {
+        auto section = make_section(0x100, 0x100);
+        set_location_field(section.location, 0x10, 0x0ff);
+        CHECK(!assemble_save_change_section(section, 0x100, {}));
+        CHECK(section.error == "Change-form section end precedes its start");
+        CHECK_EQ(get_location_field(section.location, 0x0c), 0x100u);
+    }
+    {
+        auto section = make_section(0x100, 0x100);
+        const std::vector<SaveChangeRecord> records{{13, 0, 0x1, 0x8, 0, {}}};
+        CHECK(!assemble_save_change_section(section, 0x100, records));
+        CHECK(section.error == "Unsupported change-form record type: 13");
+    }
+    {
+        auto section = make_section(0x100, 0x100);
+        const std::string longName(0x10000, 'a');
+        const std::vector<SaveChangeRecord> records{{12, 0, 0x4, 0, 0, longName}};
+        CHECK(!assemble_save_change_section(section, 0x100, records));
+        CHECK(section.error == "ACTI full name exceeds 65535 bytes");
+    }
+}
+
+TEST_CASE(save_change_section_validates_the_two_later_offsets)
+{
+    const std::vector<SaveChangeRecord> records{{23, 0, 0x1, 0x8, 0, {}}};
+    {
+        auto section = make_section(0x100, 0x100);
+        set_location_field(section.location, 0x00, 0x0ff);
+        CHECK(!assemble_save_change_section(section, 0x100, records));
+        CHECK(section.error == "Location block field +0x00 precedes the change-form section end");
+        CHECK_EQ(get_location_field(section.location, 0x0c), 0x100u);  // patched only on success
+    }
+    {
+        auto section = make_section(0x100, 0x100);
+        set_location_field(section.location, 0x04, 0x0ff);
+        CHECK(!assemble_save_change_section(section, 0x100, records));
+        CHECK(section.error == "Location block field +0x04 precedes the change-form section end");
+    }
+    {
+        auto section = make_section(0xffffff00u, 0xffffff00u);
+        set_location_field(section.location, 0x00, 0xffffffffu);
+        set_location_field(section.location, 0x04, 0xffffffffu);
+        CHECK(!assemble_save_change_section(section, 0xffffff00u, records));
+        CHECK(section.error == "Shifted location block field +0x00 does not fit in 32 bits");
+    }
+    {
+        auto section = make_section(0xfffffff8u, 0xfffffff8u);
+        set_location_field(section.location, 0x00, 0xffffffffu);
+        set_location_field(section.location, 0x04, 0xffffffffu);
+        CHECK(!assemble_save_change_section(section, 0xfffffff8u, records));
+        CHECK(section.error == "Change-form section exceeds 4 GiB");
     }
 }

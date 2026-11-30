@@ -45,8 +45,8 @@ struct StatLoadStats
 // The flag-only paths of ConstructObject are kept separate from that override:
 //   - a 0x4000 record with a live form merges flags into the existing word (clear 0x8, OR 0x2, append source slot 1)
 //     and returns before the payload is read;
-//   - a 0x4000 record without a live form has the bit cleared when its resolved high byte is this file's compile index,
-//     and fails the record otherwise;
+//   - a 0x4000 record without a live form has the bit cleared when its resolved high byte is this file's compile
+//     index, and fails the record otherwise;
 //   - a 0x20 record with a live form still decodes its payload and overrides in place, skipping the clear step, because
 //     the record word itself carries the deleted bit.
 //

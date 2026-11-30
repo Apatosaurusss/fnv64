@@ -1,6 +1,8 @@
 #pragma once
 
 #include <cstdint>
+#include <optional>
+#include <string>
 #include <string_view>
 #include <vector>
 
@@ -28,3 +30,35 @@ bool write_ligh_change(std::vector<std::uint8_t>& out, std::uint32_t tableIndex,
 // changeFlags bit 0x1 carries iFormFlags, bit 0x4 carries the full name: u16 byte length, separator, bytes, separator.
 bool write_acti_change(std::vector<std::uint8_t>& out, std::uint32_t tableIndex, std::uint32_t changeFlags,
                        std::uint32_t formFlags, std::string_view fullName);
+
+// One record of the change-form section. `type` is the compact save-type index written into the header (ACTI 12,
+// LIGH 21, MISC 22, STAT 23), not ENUM_FORM_ID. `tableIndex` is a 24-bit packed reference from resolve_save_ref.
+struct SaveChangeRecord
+{
+    std::uint8_t type = 0;
+    std::uint32_t tableIndex = 0;
+    std::uint32_t changeFlags = 0;
+    std::uint32_t formFlags = 0;
+    std::uint32_t value = 0;       // MISC and LIGH only
+    std::string_view fullName;     // ACTI only
+};
+
+// `location` is the 110-byte location block written after the plugin list. The assembler rewrites the five offsets it
+// owns and preserves every other byte.
+struct SaveChangeSection
+{
+    std::vector<std::uint8_t> location;
+    std::vector<std::uint8_t> bytes;
+    std::uint32_t count = 0;
+    std::string error;
+};
+
+// Null -> 0. A save-created 0xFFxxxxxx with a low 24-bit value below 0x800000 -> 0x800000 | value. Otherwise the first
+// 1-based index of formId in the saved table, scanning at most 0x7fffff entries; nothing when it is absent.
+std::optional<std::uint32_t> resolve_save_ref(const std::vector<std::uint32_t>& table, std::uint32_t formId);
+
+// Appends one record for each entry the masked writer accepts, then rewrites the location block: +0x0c = sectionStart,
+// +0x10 = section end, +0x1c = emitted count, with +0x00/+0x04 shifted by the size delta. A writer that reports nothing
+// to save omits that record without failing or counting it. On failure `error` is set and `location` is untouched.
+bool assemble_save_change_section(SaveChangeSection& section, std::uint32_t sectionStart,
+                                  const std::vector<SaveChangeRecord>& records);

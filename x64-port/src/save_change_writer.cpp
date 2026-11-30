@@ -2,7 +2,10 @@
 
 #include "save_form_type.hpp"
 
+#include <algorithm>
 #include <cstddef>
+#include <string>
+#include <utility>
 
 namespace
 {
@@ -136,4 +139,123 @@ bool write_acti_change(std::vector<std::uint8_t>& out, std::uint32_t tableIndex,
     if (flags & kChangeFullName)
         append_name(fullName, payload);
     return append_change(out, tableIndex, flags, kActiSaveType, payload);
+}
+
+std::optional<std::uint32_t> resolve_save_ref(const std::vector<std::uint32_t>& table, std::uint32_t formId)
+{
+    if (formId == 0)
+        return 0u;
+
+    // Reference BGSNumericIDIndex::SetNumericID: bit 0x800000 marks an id created in this save. Only the low 23 bits
+    // remain, so a larger local id cannot be encoded and falls through to the ordinary table lookup.
+    if ((formId & 0xff000000u) == 0xff000000u && (formId & 0x00ffffffu) < 0x00800000u)
+        return (formId & 0x00ffffffu) | 0x00800000u;
+
+    // Table indexes are one-based and capped at 0x7fffff so the result can never be mistaken for a created id.
+    const auto scanned = std::min<std::size_t>(table.size(), 0x7fffffu);
+    for (std::size_t i = 0; i < scanned; ++i)
+        if (table[i] == formId)
+            return static_cast<std::uint32_t>(i + 1);
+    return std::nullopt;
+}
+
+bool assemble_save_change_section(SaveChangeSection& section, std::uint32_t sectionStart,
+                                  const std::vector<SaveChangeRecord>& records)
+{
+    section.bytes.clear();
+    section.count = 0;
+    section.error.clear();
+
+    const auto fail = [&section](std::string message) {
+        section.error = std::move(message);
+        return false;
+    };
+    if (section.location.size() != 110)
+        return fail("Save location block must be 110 bytes");
+
+    const auto get = [&section](std::size_t offset) {
+        return static_cast<std::uint32_t>(section.location[offset]) |
+               (static_cast<std::uint32_t>(section.location[offset + 1]) << 8) |
+               (static_cast<std::uint32_t>(section.location[offset + 2]) << 16) |
+               (static_cast<std::uint32_t>(section.location[offset + 3]) << 24);
+    };
+    const auto put = [&section](std::size_t offset, std::uint32_t value) {
+        for (unsigned shift = 0; shift < 32; shift += 8)
+            section.location[offset + shift / 8] = static_cast<std::uint8_t>(value >> shift);
+    };
+
+    const auto oldEnd = get(0x10);
+    if (oldEnd < sectionStart)
+        return fail("Change-form section end precedes its start");
+
+    std::vector<std::uint8_t> bytes;
+    std::size_t emitted = 0;
+    for (const auto& record : records)
+    {
+        std::vector<std::uint8_t> out;
+        bool written = false;
+        switch (record.type)
+        {
+        case kActiSaveType:
+            // Check the name before the writer so the only remaining false is a zero masked flag.
+            if (record.fullName.size() > 0xffffu)
+                return fail("ACTI full name exceeds 65535 bytes");
+            written = write_acti_change(out, record.tableIndex, record.changeFlags, record.formFlags,
+                                        record.fullName);
+            break;
+        case kLighSaveType:
+            written = write_ligh_change(out, record.tableIndex, record.changeFlags, record.formFlags,
+                                        record.value);
+            break;
+        case kMiscSaveType:
+            written = write_misc_change(out, record.tableIndex, record.changeFlags, record.formFlags,
+                                        record.value);
+            break;
+        case kStatSaveType:
+            written = write_stat_change(out, record.tableIndex, record.changeFlags, record.formFlags);
+            break;
+        default:
+            return fail("Unsupported change-form record type: " + std::to_string(record.type));
+        }
+
+        // No applicable change flag means the engine emits no change form for this object; it is not an error.
+        if (!written)
+            continue;
+        bytes.insert(bytes.end(), out.begin(), out.end());
+        ++emitted;
+    }
+
+    if (emitted > 0xffffffffu)
+        return fail("Change-form record count exceeds 32 bits");
+    if (static_cast<std::uint64_t>(sectionStart) + bytes.size() > 0xffffffffu)
+        return fail("Change-form section exceeds 4 GiB");
+
+    const auto end = sectionStart + static_cast<std::uint32_t>(bytes.size());
+    const auto delta = static_cast<std::int64_t>(end) - static_cast<std::int64_t>(oldEnd);
+
+    // Both later offsets must already sit after the old section, and the shift must keep them inside 32 bits. Validate
+    // before writing so a malformed block is left untouched.
+    std::uint32_t shifted[2] = {0, 0};
+    constexpr std::size_t offsets[2] = {0x00, 0x04};
+    constexpr const char* names[2] = {"+0x00", "+0x04"};
+    for (unsigned i = 0; i < 2; ++i)
+    {
+        const auto old = get(offsets[i]);
+        if (old < oldEnd)
+            return fail(std::string("Location block field ") + names[i] +
+                        " precedes the change-form section end");
+        const auto value = static_cast<std::int64_t>(old) + delta;
+        if (value < 0 || value > 0xffffffff)
+            return fail(std::string("Shifted location block field ") + names[i] + " does not fit in 32 bits");
+        shifted[i] = static_cast<std::uint32_t>(value);
+    }
+
+    section.bytes = std::move(bytes);
+    section.count = static_cast<std::uint32_t>(emitted);
+    put(0x0c, sectionStart);
+    put(0x10, end);
+    put(0x1c, section.count);
+    put(0x00, shifted[0]);
+    put(0x04, shifted[1]);
+    return true;
 }
