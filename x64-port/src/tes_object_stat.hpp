@@ -37,8 +37,9 @@ struct StatFields
     std::string error;
 };
 
-// TESObjectSTAT::Load (0x0051b280): EDID, OBND, MODL/MODT/MODD/MODS, BRUS, RNAM. Unknown tags are ignored, as the
-// reference has no default case.
+// TESObjectSTAT::Load (0x0051b280): EDID, OBND, MODL, BRUS, RNAM. MODT/MODD/MOSD/MODS are model flags, a texture list
+// and a swap list, not paths, and are skipped until their consumers exist. Unknown tags are ignored, as the reference
+// has no default case.
 StatFields decode_stat(const std::uint8_t* payload, std::size_t size);
 
 class TESObjectSTAT : public FormBase

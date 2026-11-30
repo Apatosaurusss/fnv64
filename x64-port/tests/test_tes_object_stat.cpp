@@ -151,3 +151,16 @@ TEST_CASE(stat_factory_refuses_a_malformed_record)
     CHECK(construct_form(32, memory, payload.data(), payload.size(), &error) == nullptr);
     CHECK(!std::string(error).empty());
 }
+TEST_CASE(decode_stat_does_not_read_modd_or_mods_as_a_model_path)
+{
+    // MODD is a one-byte flag and MODS is the texture-swap list; treating either as a string would overwrite MODL.
+    std::vector<std::uint8_t> payload;
+    put_tag(payload, "MODL", text("meshes\\keep.nif"));
+    put_tag(payload, "MODD", std::vector<std::uint8_t>{0x01});
+    std::vector<std::uint8_t> mods{0, 0, 0, 0};   // swap count 0
+    put_tag(payload, "MODS", mods);
+
+    const auto fields = decode_stat(payload.data(), payload.size());
+    CHECK(fields.error.empty());
+    CHECK_EQ(fields.model, std::string("meshes\\keep.nif"));
+}

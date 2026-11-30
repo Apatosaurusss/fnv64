@@ -140,8 +140,11 @@ Also corrected: extra-data type `0x0D` is **`ExtraScript`**, not a deletion reco
 `TESObjectSTAT` (type 32) is the base object every static reference points at, and the first type constructed, loaded,
 registered and destroyed through the hybrid layer (`src/tes_object_stat.*`).
 
-- `TESObjectSTAT::Load` (`0x0051b280`) accepts `EDID`, `OBND`, `MODL`/`MODT`/`MODD`/`MODS`, `BRUS` and `RNAM`, and has
-  no default case, so an unknown tag is skipped. `BRUS` clamps above 10 to `0xff`.
+- `TESObjectSTAT::Load` (`0x0051b280`) accepts `EDID`, `OBND`, `MODL`/`MODT`/`MODD`/`MOSD`/`MODS`, `BRUS` and `RNAM`,
+  and has no default case, so an unknown tag is skipped. Only **`MODL` is a path**: `MODT` is a 24-byte-entry texture
+  list, `MODD`/`MOSD` are one-byte model flags and `MODS` is the count-prefixed texture-swap list. Reading any of those
+  as a string would overwrite the model, which is why the port skips them until their consumers exist. `BRUS` clamps
+  above 10 to `0xff`.
 - `OBND` is **six `int16`** — two three-component corners — because `TESBoundObject::LoadBoundData` (`0x0050e810`) reads
   exactly 12 bytes into two `ShortPoint3`s. `GetBoundSize` (`0x0050ebf0`) is `0.5 * |max - min|`; the constant at
   `0x01011588` is the double 0.5, not a float.

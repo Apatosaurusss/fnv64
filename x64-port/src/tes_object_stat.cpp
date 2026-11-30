@@ -36,8 +36,9 @@ std::string read_c_string(const std::uint8_t* data, std::size_t size)
 
 bool is_model_tag(std::string_view tag) noexcept
 {
-    // MODL, MODT, MODD, MODS all reach TESModel::LoadModelData (0x0051b280 switch).
-    return tag == "MODL" || tag == "MODT" || tag == "MODD" || tag == "MODS";
+    // Only MODL is a path. MODT is a 24-byte-entry texture list, MODD/MOSD are one-byte model flags and MODS is the
+    // count-prefixed texture-swap list (0x0051b280). Reading any of those as a string would overwrite the model.
+    return tag == "MODL";
 }
 } // namespace
 
