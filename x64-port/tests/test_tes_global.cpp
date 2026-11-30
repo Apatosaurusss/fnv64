@@ -5,6 +5,7 @@
 #include <cstdint>
 #include <cstring>
 #include <new>
+#include <string>
 #include <vector>
 
 namespace
@@ -47,6 +48,8 @@ std::vector<std::uint8_t> obnd()
 TEST_CASE(decode_global_reads_bounds_type_and_float_value)
 {
     std::vector<std::uint8_t> payload;
+    const char editorId[] = "fQuestVar";
+    put_tag(payload, "EDID", std::vector<std::uint8_t>(editorId, editorId + sizeof(editorId)));
     put_tag(payload, "OBND", obnd());
     put_tag(payload, "FNAM", {'f'});
     std::vector<std::uint8_t> value;
@@ -55,6 +58,7 @@ TEST_CASE(decode_global_reads_bounds_type_and_float_value)
 
     const auto fields = decode_global(payload.data(), payload.size());
     CHECK(fields.error.empty());
+    CHECK_EQ(fields.editorId, std::string("fQuestVar"));
     CHECK(fields.bounds.present);
     CHECK_EQ(fields.bounds.min[1], -6);
     CHECK_EQ(fields.bounds.max[2], 13);
@@ -87,6 +91,8 @@ TEST_CASE(global_constructs_through_factory_and_keeps_value_mutable)
 {
     register_global_form();
     std::vector<std::uint8_t> payload;
+    const char editorId[] = "fTestGlobal";
+    put_tag(payload, "EDID", std::vector<std::uint8_t>(editorId, editorId + sizeof(editorId)));
     put_tag(payload, "FNAM", {'i'});
     std::vector<std::uint8_t> value;
     put_float(value, -3.25f);
@@ -99,6 +105,7 @@ TEST_CASE(global_constructs_through_factory_and_keeps_value_mutable)
     CHECK(error == nullptr);
     CHECK_EQ(form->form_type(), 6u);
     auto* global = static_cast<TESGlobal*>(form);
+    CHECK_EQ(global->editor_id(), std::string("fTestGlobal"));
     CHECK_EQ(global->type(), 'i');
     CHECK_EQ(global->value(), -3.25f);
     global->set_value(4.5f);

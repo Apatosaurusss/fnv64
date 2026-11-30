@@ -34,9 +34,17 @@ float read_f32(const std::uint8_t* data) noexcept
     std::memcpy(&value, &bits, sizeof(value));
     return value;
 }
+
+std::string read_c_string(const std::uint8_t* data, std::size_t size)
+{
+    const auto* text = reinterpret_cast<const char*>(data);
+    const auto* nul = static_cast<const char*>(std::memchr(text, 0, size));
+    return nul ? std::string(text, static_cast<std::size_t>(nul - text)) : std::string(text, size);
+}
 } // namespace
 
-TESGlobal::TESGlobal(const GlobalFields& fields) : bounds_(fields.bounds), type_(fields.type), value_(fields.value)
+TESGlobal::TESGlobal(const GlobalFields& fields)
+    : editorId_(fields.editorId), bounds_(fields.bounds), type_(fields.type), value_(fields.value)
 {
     set_form_type(kFormType);
 }
@@ -55,7 +63,9 @@ GlobalFields decode_global(const std::uint8_t* payload, std::size_t size)
     {
         const std::string_view tag(field.type.data(), field.type.size());
         const auto* data = payload + field.payloadOffset;
-        if (tag == "OBND")
+        if (tag == "EDID")
+            result.editorId = read_c_string(data, field.payloadSize);
+        else if (tag == "OBND")
         {
             if (field.payloadSize < 12)
             {
@@ -87,7 +97,7 @@ GlobalFields decode_global(const std::uint8_t* payload, std::size_t size)
             }
             result.value = read_f32(data);
         }
-        // EDID is owned by FormRegistry's editor-ID index; unknown chunks follow the reference's no-default switch.
+        // Unknown chunks follow the reference's no-default switch.
     }
     return result;
 }

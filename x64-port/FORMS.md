@@ -234,7 +234,7 @@ them to separate `/Od` units. The file name `tesobjectstat.cpp` is not evidence 
 to STAT. `tesobjectstat_o2_variant.cpp` contributes a STAT destructor adjustment thunk at `0x0051b6d0`, not a GLOB
 implementation, and is not folded into this type.
 
-The x64 GLOB data reader accepts `OBND` (12 bytes), `FNAM` (one type byte), and `FLTV` (four-byte float). Constructor
-defaults are type `'s'` and value `0.0`; EDID remains registry-owned. Float bytes are explicitly decoded as little
-endian. This port enables typed global lookup and mutable in-memory values, but does not yet apply globals to scripts,
+The x64 GLOB data reader accepts `EDID`, `OBND` (12 bytes), `FNAM` (one type byte), and `FLTV` (four-byte float).
+Constructor defaults are type `'s'` and value `0.0`; GLOB owns its EDID string in the same way as the reference
+`cFormEditorID` member. Float bytes are explicitly decoded as little endian. This port enables typed global lookup and mutable in-memory values, but does not yet apply globals to scripts,
 load them from the complete master order, or serialize/save their changes.
