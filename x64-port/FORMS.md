@@ -156,7 +156,7 @@ Retail evidence, `--index-stats FalloutNV.esm`:
 ```text
 STAT records: 6785, loaded 6785, failed 0
 with editor ID: 6785, with bounds: 6769, with model: 6780
-sample: 0x00000001 "DoorMarker" MarkerTeleport.nif radius 84.848
+sample: 0x00000001 flags 0x3 "DoorMarker" MarkerTeleport.nif radius 84.848
 destroyed 6785 forms, arena live bytes 0
 ```
 

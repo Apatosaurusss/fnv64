@@ -19,6 +19,7 @@
 
 #include "bsa_header.hpp"
 #include "bsa_hash.hpp"
+#include "form_load.hpp"
 #include "form_registry.hpp"
 #include "load_order.hpp"
 #include "monitor_ticks.hpp"
@@ -804,6 +805,7 @@ int main(int argc, char** argv)
         }
 
         // The ids are file-local: for the master (compile index 0) they are also the runtime ids.
+        const bool fileIsMaster = (index.metadata.header.recordFlags & kFormMasterFlag) != 0;
         struct StatJob
         {
             StatFields fields;
@@ -847,8 +849,8 @@ int main(int argc, char** argv)
             const bool hasBounds = fields.bounds.present;
             const bool hasModel = !fields.model.empty();
             StatJob job{std::move(fields)};
-            const auto handle = registry.create(record.formId, 32, record.flags, sizeof(TESObjectSTAT),
-                                                make_stat, &job);
+            const auto flags = loaded_form_flags(record.flags, false, fileIsMaster, true);
+            const auto handle = registry.create(record.formId, 32, flags, sizeof(TESObjectSTAT), make_stat, &job);
             if (handle == kInvalidHandle)
             {
                 ++failed;
@@ -871,7 +873,8 @@ int main(int argc, char** argv)
             {
                 auto* stat = static_cast<TESObjectSTAT*>(registry.get(handle));
                 char line[512];
-                std::snprintf(line, sizeof(line), "0x%08x \"%s\" %s radius %.3f", record.formId, editorId.c_str(),
+                std::snprintf(line, sizeof(line), "0x%08x flags 0x%x \"%s\" %s radius %.3f", record.formId,
+                              stat->form_flags(), editorId.c_str(),
                               stat->model().c_str(), stat->bounds().radius());
                 sample = line;
             }

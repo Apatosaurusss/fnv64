@@ -51,7 +51,8 @@ if(FNV64_BUILD_TESTS)
         tests/test_form_type.cpp tests/test_form_flags.cpp tests/test_save_form_type.cpp
         tests/test_script_commands.cpp tests/test_script_tables.cpp tests/test_vfs.cpp
         tests/test_load_order.cpp tests/test_fixed_pool.cpp tests/test_heap_arena.cpp
-        tests/test_form_registry.cpp tests/test_form_factory.cpp tests/test_tes_object_stat.cpp)
+        tests/test_form_registry.cpp tests/test_form_factory.cpp tests/test_tes_object_stat.cpp
+        tests/test_form_load.cpp)
     target_include_directories(fnv64_x64_tests PRIVATE tests)
     target_link_libraries(fnv64_x64_tests PRIVATE fnv64_core)
     target_compile_features(fnv64_x64_tests PRIVATE cxx_std_17)
