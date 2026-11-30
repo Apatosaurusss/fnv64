@@ -72,12 +72,28 @@ std::vector<std::uint8_t> camera_shot_data()
     poke_float(data, 0x24, -1.5f);       // camera value 2
     return data;
 }
+
+// The pre-retail 0x20-byte OLD_CAMERA_SHOT_DATA block, laid out as the reference CameraShotLegacyData.
+std::vector<std::uint8_t> legacy_camera_shot_data()
+{
+    std::vector<std::uint8_t> data(BGSCameraShot::kLegacyDataSize, 0);
+    poke_u32(data, 0x00, 0);             // action
+    poke_u32(data, 0x04, 1);             // location
+    poke_u32(data, 0x08, 2);             // target
+    poke_u32(data, 0x0c, 0x0d);          // flags
+    poke_float(data, 0x10, 0.5f);        // player mult -> min time
+    poke_float(data, 0x14, 4.0f);        // global mult -> time multiplier
+    poke_float(data, 0x18, 6.0f);        // max time
+    poke_float(data, 0x1c, 2.25f);       // min time -> camera value 1
+    return data;
+}
 } // namespace
 
 TEST_CASE(decode_camera_shot_reads_the_data_layout)
 {
     std::vector<std::uint8_t> payload;
     put_tag(payload, "EDID", text("VATSHitCam"));
+    put_tag(payload, "OBND", std::vector<std::uint8_t>(12, 0x7f));    // validated, then dropped
     put_tag(payload, "MODL", text("cameras\\vats\\hit.nif"));
     put_tag(payload, "MODT", std::vector<std::uint8_t>(24, 0x01));   // texture list, not the path
     put_tag(payload, "MNAM", form_id(0x000a0b0c));
@@ -141,15 +157,57 @@ TEST_CASE(decode_camera_shot_zero_fills_a_short_data_block)
     CHECK_EQ(fields.cameraValue2, 0.0f);
 }
 
-TEST_CASE(decode_camera_shot_rejects_short_fixed_width_links_and_broken_framing)
+TEST_CASE(decode_camera_shot_zero_fills_a_short_mnam)
 {
+    // Load zero-initializes the destination dword, so a short chunk keeps the bytes it does cover and zero otherwise.
     {
         std::vector<std::uint8_t> payload;
-        put_tag(payload, "EDID", text("ShortLink"));
-        put_tag(payload, "MNAM", std::vector<std::uint8_t>{0x01, 0x02});   // needs 4
+        put_tag(payload, "MNAM", std::vector<std::uint8_t>{0x01, 0x02});
+        const auto fields = decode_camera_shot(payload.data(), payload.size());
+        CHECK(fields.error.empty());
+        CHECK_EQ(fields.imageSpaceModifier, 0x00000201u);
+    }
+    {
+        std::vector<std::uint8_t> payload;
+        put_tag(payload, "MNAM", std::vector<std::uint8_t>{});
+        const auto fields = decode_camera_shot(payload.data(), payload.size());
+        CHECK(fields.error.empty());
+        CHECK_EQ(fields.imageSpaceModifier, 0u);
+    }
+}
+
+TEST_CASE(decode_camera_shot_reads_the_legacy_32_byte_data_layout)
+{
+    // Load branches on the chunk size being exactly 32 and copies eight CameraShotLegacyData fields. targetPercent and
+    // cameraValue2 are not among them, so they keep the ResetFormData zeros.
+    std::vector<std::uint8_t> payload;
+    put_tag(payload, "DATA", legacy_camera_shot_data());
+
+    const auto fields = decode_camera_shot(payload.data(), payload.size());
+    CHECK(fields.error.empty());
+    CHECK_EQ(fields.action, 0u);
+    CHECK_EQ(fields.inputObject, 1u);
+    CHECK_EQ(fields.attacker, 2u);
+    CHECK_EQ(fields.flags, 0x0du);
+    CHECK_EQ(fields.minTime, 0.5f);
+    CHECK_EQ(fields.timeMultiplier, 4.0f);
+    // 0x18/0x1c hold max time and min time in the legacy block; the new layout would read 2.25f as max time.
+    CHECK_EQ(fields.maxTime, 6.0f);
+    CHECK_EQ(fields.cameraValue1, 2.25f);
+    CHECK_EQ(fields.targetPercent, 0.0f);
+    CHECK_EQ(fields.cameraValue2, 0.0f);
+}
+
+TEST_CASE(decode_camera_shot_rejects_short_bound_data_and_broken_framing)
+{
+    {
+        // readOBNDSubRecord reads both 6-byte corners; 8 bytes cannot satisfy it.
+        std::vector<std::uint8_t> payload;
+        put_tag(payload, "EDID", text("ShortOBND"));
+        put_tag(payload, "OBND", std::vector<std::uint8_t>(8, 0x01));
         const auto fields = decode_camera_shot(payload.data(), payload.size());
         CHECK(!fields.error.empty());
-        CHECK(fields.error.find("MNAM") != std::string::npos);
+        CHECK(fields.error.find("OBND") != std::string::npos);
     }
     {
         // A subrecord header that stops after the tag cannot be framed.
@@ -171,7 +229,9 @@ TEST_CASE(camera_shot_constructs_through_the_factory)
 
     std::vector<std::uint8_t> payload;
     put_tag(payload, "EDID", text("FactoryCam"));
+    put_tag(payload, "OBND", std::vector<std::uint8_t>(12, 0));
     put_tag(payload, "MODL", text("cameras\\vats\\factory.nif"));
+    put_tag(payload, "MODT", std::vector<std::uint8_t>(24, 0x02));   // must not replace the MODL path
     put_tag(payload, "MNAM", form_id(0x00010203));
     put_tag(payload, "DATA", camera_shot_data());
 

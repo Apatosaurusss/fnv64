@@ -50,19 +50,12 @@ std::string read_c_string(const std::uint8_t* data, std::size_t size)
     const auto* nul = static_cast<const char*>(std::memchr(text, 0, size));
     return nul ? std::string(text, static_cast<std::size_t>(nul - text)) : std::string(text, size);
 }
-
-FactionConditionBlob read_condition(const std::uint8_t* data, std::size_t size) noexcept
-{
-    FactionConditionBlob blob{};
-    std::memcpy(blob.data(), data, size);
-    return blob;
-}
 } // namespace
 
 TESFaction::TESFaction(FactionFields fields)
     : editorId_(std::move(fields.editorId)), fullName_(std::move(fields.fullName)), boundData_(fields.boundData),
       hasBoundData_(fields.hasBoundData), flags_(fields.flags), reactions_(std::move(fields.reactions)),
-      ranks_(std::move(fields.ranks)), conditions_(std::move(fields.conditions)), reputation_(fields.reputation)
+      ranks_(std::move(fields.ranks)), reputation_(fields.reputation)
 {
     set_form_type(kFormType);
 }
@@ -117,11 +110,9 @@ FactionFields decode_faction(const std::uint8_t* payload, std::size_t size, std:
         }
         else if (tag == "RNAM")
         {
-            // The reference's RNAM case only opens and appends a rank; the four bytes are not read. Keeping the value
-            // is harmless, and rank order remains the order of the RNAM chunks.
-            FactionRank rank;
-            rank.number = read_u32(data, available);
-            result.ranks.push_back(std::move(rank));
+            // The reference's RNAM case only allocates and appends a rank; none of the chunk is read. The rank's
+            // number is therefore its position in this list, and any payload bytes in the chunk are ignored.
+            result.ranks.emplace_back();
         }
         else if (tag == "MNAM")
         {
@@ -138,25 +129,13 @@ FactionFields decode_faction(const std::uint8_t* payload, std::size_t size, std:
             if (!result.ranks.empty())
                 result.ranks.back().insignia = read_c_string(data, available);
         }
-        else if (tag == "CTDA")
-        {
-            if (available < kFactionConditionBytes)
-            {
-                result.error = "FACT CTDA is shorter than " + std::to_string(kFactionConditionBytes) + " bytes";
-                return result;
-            }
-            const auto blob = read_condition(data, kFactionConditionBytes);
-            if (result.ranks.empty())
-                result.conditions.push_back(blob);
-            else
-                result.ranks.back().conditions.push_back(blob);
-        }
         else if (tag == "WMI1")
         {
             // The reference only stores the reputation when the FormID is non-zero; zero is also the reset value.
             result.reputation = read_u32(data, available);
         }
-        // CNAM is not a case in the retail switch, and every other unknown tag is skipped for the same reason.
+        // CNAM and CTDA are not cases in the retail switch, and every other unknown tag is skipped for the same
+        // reason. CTDA in particular is not a rank condition: the reference loads none.
     }
     return result;
 }

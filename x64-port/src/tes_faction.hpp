@@ -21,8 +21,8 @@
 //   FULL 0x4c4c5546  TESFullNameLoader::LoadFullNameChunk, C string
 //   XNAM 0x4d414e58  exactly 12 bytes: target FormID, int32 reaction, int32 fight reaction. Appended in file order
 //   DATA 0x41544144  form version < 9 reads one byte and sign-extends it into the u32; otherwise 4 bytes little-endian
-//   RNAM 0x4d414e52  opens a rank. The reference only allocates and appends FactionRankPresentation; it never reads
-//                    the 4 bytes, so rank order is record order. The value is retained here as rank.number
+//   RNAM 0x4d414e52  opens a rank. The reference only allocates and appends FactionRankPresentation; it reads none of
+//                    the chunk, so a rank has no number of its own: its number is its position in the list
 //   MNAM 0x4d414e4d  male rank name, C string, written to the open rank (+0x00)
 //   FNAM 0x4d414e46  female rank name, C string, written to the open rank (+0x08)
 //   INAM 0x4d414e49  insignia texture path, C string, written to the open rank (+0x10)
@@ -30,24 +30,19 @@
 //   default          skipped, because the switch has no default case
 //
 // CNAM (0x4d414e43) is not a case in the retail switch even though 34 vanilla records carry it; it is skipped like
-// any other unknown tag, which is also what xEdit's wbFACTAfterLoad does with the unused float. The other tags that
-// appear in the wider record definition (DESC, the CNAM float) are likewise not modelled.
-//
-// Rank conditions. A rank's embedded condition blob is the 28-byte TESConditionItem image carried by CTDA
-// (0x41445443). The retail faction switch has no CTDA case, so no vanilla FNV record contains one; the data class
-// still retains the bytes raw and in record order, attached to the rank that was open when they appeared, so a rank
-// condition is not silently discarded. A CTDA before the first RNAM goes to FactionFields::conditions. CTDA shorter
-// than 28 bytes is malformed; a longer chunk is truncated to the 28-byte item, following the perk reader.
+// any other unknown tag, which is also what xEdit's wbFACTAfterLoad does with the unused float. CTDA (0x41445443) is
+// equally not a case, and FactionRankPresentation holds only the two names and the texture, so rank conditions are
+// never loaded; CTDA falls through to the default skip. The other tags that appear in the wider record definition
+// (DESC, the CNAM float) are likewise not modelled.
 //
 // Fixed chunks are zero-filled when shorter than their reader: the reference's GetChunkData copies only the bytes the
-// chunk holds into zero-initialised storage. That applies to DATA, OBND, XNAM, RNAM and WMI1. The C-string tags are
-// not fixed-width; an optional terminator ends them, otherwise the whole chunk is the text.
+// chunk holds into zero-initialised storage. That applies to DATA, OBND, XNAM and WMI1. RNAM is not read at all. The
+// C-string tags are not fixed-width; an optional terminator ends them, otherwise the whole chunk is the text.
 
 inline constexpr std::size_t kFactionRelationBytes = 12; // XNAM
 inline constexpr std::size_t kFactionBoundDataBytes = 12; // OBND
 inline constexpr std::size_t kFactionDataBytes = 4;       // DATA, form version >= 9
 inline constexpr std::size_t kFactionLegacyDataBytes = 1; // DATA, form version < 9
-inline constexpr std::size_t kFactionConditionBytes = 28; // CTDA / TESConditionItem
 inline constexpr std::size_t kFactionEditorIdBytes = 0x200; // EDID GetChunkData cap
 
 // FNV retail records are form version 15, which takes the four-byte DATA path.
@@ -62,18 +57,14 @@ struct FactionRelation
     std::int32_t fightReaction = 0; // +0x08
 };
 
-// One raw 28-byte TESConditionItem (CTDA) image.
-using FactionConditionBlob = std::array<std::uint8_t, kFactionConditionBytes>;
-
-// One RNAM rank and the MNAM/FNAM/INAM text that follows it. FactionRankPresentation itself is 28 bytes (two
-// BSStringT<char> and a TESTexture), but that in-memory layout is not reproduced; only the decoded values are.
+// One RNAM rank group. RNAM itself carries no payload: it only opens the rank, and the following MNAM/FNAM/INAM
+// chunks fill it. FactionRankPresentation itself is 28 bytes (two BSStringT<char> and a TESTexture), but that
+// in-memory layout is not reproduced; only the decoded values are. Rank number is list order, so it is not stored.
 struct FactionRank
 {
-    std::uint32_t number = 0;      // RNAM; the reference ignores the bytes and uses list order
-    std::string maleName;          // MNAM
-    std::string femaleName;        // FNAM
-    std::string insignia;          // INAM
-    std::vector<FactionConditionBlob> conditions; // CTDA, record order
+    std::string maleName;   // MNAM
+    std::string femaleName; // FNAM
+    std::string insignia;   // INAM
 };
 
 // What a FACT record supplies. Kept separate from the object so a record can be decoded and checked without
@@ -87,7 +78,6 @@ struct FactionFields
     std::uint32_t flags = 0;                         // DATA (FactionSaveData::iFlags)
     std::vector<FactionRelation> reactions;          // XNAM, record order
     std::vector<FactionRank> ranks;                  // RNAM groups, record order
-    std::vector<FactionConditionBlob> conditions;    // CTDA before the first RNAM, record order
     FormId reputation = 0;                           // WMI1
     std::string error;
 };
@@ -112,7 +102,6 @@ public:
     std::uint32_t flags() const noexcept { return flags_; }
     const std::vector<FactionRelation>& reactions() const noexcept { return reactions_; }
     const std::vector<FactionRank>& ranks() const noexcept { return ranks_; }
-    const std::vector<FactionConditionBlob>& conditions() const noexcept { return conditions_; }
     FormId reputation() const noexcept { return reputation_; }
 
 private:
@@ -123,7 +112,6 @@ private:
     std::uint32_t flags_ = 0;
     std::vector<FactionRelation> reactions_;
     std::vector<FactionRank> ranks_;
-    std::vector<FactionConditionBlob> conditions_;
     FormId reputation_ = 0;
 };
 

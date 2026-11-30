@@ -405,3 +405,25 @@ TEST_CASE(form_registry_reconstruct_failure_retires_the_handle)
     CHECK_EQ(registry.arena().live_forms(), 0u);
     CHECK_EQ(registry.arena().live_bytes(), 0u);
 }
+TEST_CASE(form_registry_reconstruct_checks_before_destroying)
+{
+    PooledAllocator allocator;
+    FormRegistry registry(allocator);
+    reset_counters();
+
+    int seed = 5;
+    const auto handle = registry.create(0x000000c2, TestForm::kFormType, 0x8u, sizeof(TestForm),
+                                        &make_test_form, &seed);
+    auto* form = registry.find(0x000000c2);
+
+    // Wrong type, oversize and null factory must all fail before the destructor runs.
+    CHECK_EQ(registry.reconstruct(handle, OtherTestForm::kFormType, 0, sizeof(TestForm), &make_test_form, &seed),
+             false);
+    CHECK_EQ(registry.reconstruct(handle, TestForm::kFormType, 0, sizeof(TestForm) + 4096, &make_test_form, &seed),
+             false);
+    CHECK_EQ(registry.reconstruct(handle, TestForm::kFormType, 0, sizeof(TestForm), nullptr, nullptr), false);
+    CHECK_EQ(TestForm::destroyed, 0);
+    CHECK_EQ(registry.find(0x000000c2), form);
+    CHECK_EQ(static_cast<TestForm*>(form)->value, 5);
+    CHECK_EQ(registry.live_forms(), 1u);
+}

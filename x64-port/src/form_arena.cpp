@@ -53,8 +53,10 @@ FormBase* FormArena::reconstruct(FormBase* object, std::size_t bytes, Factory fa
             replacement = nullptr;
         }
     }
-    if (replacement)
-        return replacement;                 // same block and charge: counters unchanged
+    // The factory must construct in the provided block. Anything else would leave the old block unaccounted and put a
+    // foreign allocation behind this handle, so it is treated as a failed rebuild.
+    if (replacement == static_cast<FormBase*>(memory))
+        return replacement;
     allocator_.deallocate(memory);
     --liveForms_;
     liveBytes_ -= charged;

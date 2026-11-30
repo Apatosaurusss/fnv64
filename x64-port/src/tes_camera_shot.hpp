@@ -29,18 +29,29 @@
 //   0x20 f32 cameraValue1       m_fCameraValue1
 //   0x24 f32 cameraValue2       m_fCameraValue2
 //
-// The 32-byte OLD_CAMERA_SHOT_DATA branch (chunk size == 32) is a pre-retail layout and is not ported; a 32-byte chunk
-// is zero-filled to 0x28 like any other short chunk.
+// A chunk of exactly 32 bytes is the pre-retail OLD_CAMERA_SHOT_DATA layout, not a truncated CAMERA_SHOT_DATA. Load
+// copies it into a zeroed CameraShotLegacyData and copies eight fields across; only those eight are assigned, so
+// targetPercent and cameraValue2 keep their ResetFormData values. Layout (8 x 32-bit, 0x20 bytes):
+//   0x00 i32 action             -> action
+//   0x04 i32 location           -> inputObject
+//   0x08 i32 target             -> attacker
+//   0x0c u32 flags              -> flags
+//   0x10 f32 playerMult         -> minTime
+//   0x14 f32 globalMult         -> timeMultiplier
+//   0x18 f32 maxTime            -> maxTime
+//   0x1c f32 minTime            -> cameraValue1
+// Any other non-40-byte size takes the new layout's zero-fill path.
 //
-// Other links Load reads: MNAM image space modifier (IMAD), a single 32-bit FormID. OBND is read by readOBNDSubRecord in
-// the reference, but BGSCameraShot has no TESBoundObject base or bounds member to hold it, so the port drops it.
+// Other links Load reads: MNAM image space modifier (IMAD), a single 32-bit FormID; Load zero-initializes the
+// destination dword, so a short MNAM leaves the uncovered bytes zero. OBND is read by readOBNDSubRecord (12 bytes) and
+// dropped, because BGSCameraShot has no TESBoundObject base or bounds member to hold it.
 
 // What a CAMS record supplies. Kept separate from the object so the record can be decoded and checked without
 // constructing a form, which is also how the bulk path counts failures. Defaults are ResetFormData's values.
 struct CamShotFields
 {
     std::string editorId;                        // EDID
-    std::string model;                           // MODL only; MODT shares the case but is model data, not a path
+    std::string model;                           // MODL only; MODT is model data (texture list), consumed and dropped
     FormId imageSpaceModifier = 0;               // MNAM; IMAD
 
     std::uint32_t action = 2;                    // DATA +0x00; CAM_ACTION_CA_HIT
@@ -57,9 +68,11 @@ struct CamShotFields
     std::string error;
 };
 
-// Load's switch: EDID, MODL/MODT (TESModel::LoadModelData; only MODL supplies the path), MNAM and DATA. Unknown tags
-// are ignored, as the reference switch has no default case. Missing optional tags keep their ResetFormData defaults. A
-// fixed-width chunk shorter than its reader is an error rather than a default; DATA is the exception and zero-fills.
+// Load's switch: EDID, OBND (12 bytes, validated and dropped), MODL/MODT (TESModel::LoadModelData; only MODL supplies
+// the path), MNAM and DATA. Unknown tags are ignored, as the reference switch has no default case. Missing optional tags
+// keep their ResetFormData defaults. A fixed-width chunk shorter than its reader is an error rather than a default,
+// except MNAM and DATA, which zero-fill because the reference initializes the destination before reading it; DATA
+// switches to the legacy layout at exactly 32 bytes.
 CamShotFields decode_camera_shot(const std::uint8_t* payload, std::size_t size);
 
 class BGSCameraShot : public FormBase
@@ -68,6 +81,8 @@ public:
     static constexpr std::uint8_t kFormType = 91;
     // DATA's serialized size; the reference memsets and reads exactly this many bytes.
     static constexpr std::size_t kDataSize = 0x28;
+    // A DATA chunk of exactly this size is the pre-retail OLD_CAMERA_SHOT_DATA layout.
+    static constexpr std::size_t kLegacyDataSize = 0x20;
 
     BGSCameraShot() noexcept { set_form_type(kFormType); }
     explicit BGSCameraShot(CamShotFields fields);

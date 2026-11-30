@@ -63,11 +63,14 @@ bool FormRegistry::reconstruct(FormHandle handle, std::uint8_t formType, std::ui
     FormBase* replacement = arena_.reconstruct(form, bytes, factory, user);
     if (!replacement)
     {
-        // The old object is gone; retire the handle and its editor-ID alias rather than dangle.
+        // The old object is gone; retire the handle and its editor-ID alias rather than dangle. Only erase the
+        // forward key if it still points at this handle: a duplicate claim may have moved it to another form.
         store_.remove(handle);
         if (const auto existing = editorIdByHandle_.find(handle); existing != editorIdByHandle_.end())
         {
-            editorIds_.erase(existing->second);
+            const auto forward = editorIds_.find(existing->second);
+            if (forward != editorIds_.end() && forward->second == handle)
+                editorIds_.erase(forward);
             editorIdByHandle_.erase(existing);
         }
         return false;

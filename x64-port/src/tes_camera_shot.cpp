@@ -72,40 +72,67 @@ CamShotFields decode_camera_shot(const std::uint8_t* payload, std::size_t size)
         {
             result.editorId = read_c_string(data, field.payloadSize);
         }
-        else if (tag == "MODL")
+        else if (tag == "OBND")
         {
-            // MODT shares this case in the reference (both go to TESModel::LoadModelData), but it is the 24-byte-entry
-            // texture list, not the path. MODD/MOSD are one-byte model flags and MODS is the count-prefixed texture-swap
-            // list; reading any of those as a string would overwrite the model.
-            result.model = read_c_string(data, field.payloadSize);
+            // readOBNDSubRecord -> LoadBoundData consumes both 6-byte corners unconditionally. BGSCameraShot has no
+            // bound-data member, so the chunk is validated and dropped rather than stored.
+            if (!require_size(result, tag, field.payloadSize, 12))
+                return result;
+        }
+        else if (tag == "MODL" || tag == "MODT")
+        {
+            // Both tags go to TESModel::LoadModelData in the reference. MODL is the .nif path; MODT is the
+            // 24-byte-entry texture list, which has no member here, so it is consumed and dropped instead of being read
+            // as a string. MODD/MOSD (one-byte flags) and MODS (count-prefixed swap list) stay unhandled, as in the
+            // reference switch, which has no case for them.
+            if (tag == "MODL")
+                result.model = read_c_string(data, field.payloadSize);
         }
         else if (tag == "MNAM")
         {
-            // Image space modifier (IMAD); Load reads a 32-bit value into the image-space form slot.
-            if (!require_size(result, tag, field.payloadSize, sizeof(std::uint32_t)))
-                return result;
-            result.imageSpaceModifier = read_u32(data);
+            // Image space modifier (IMAD). Load zero-initializes the destination dword and then GetChunkData's the
+            // chunk into it, so a short chunk leaves the bytes it does not cover zero rather than failing.
+            std::uint8_t block[sizeof(std::uint32_t)] = {};
+            const std::size_t copied = field.payloadSize < sizeof(block) ? field.payloadSize : sizeof(block);
+            std::memcpy(block, data, copied);
+            result.imageSpaceModifier = read_u32(block);
         }
         else if (tag == "DATA")
         {
-            // Load memsets 0x28 bytes and then reads 0x28 bytes, so a short chunk zero-fills every field it does not
-            // cover instead of keeping the ResetFormData defaults.
-            std::uint8_t block[BGSCameraShot::kDataSize] = {};
-            const std::size_t copied = field.payloadSize < sizeof(block) ? field.payloadSize : sizeof(block);
-            std::memcpy(block, data, copied);
-            result.action = read_u32(block + 0x00);
-            result.inputObject = read_u32(block + 0x04);
-            result.attacker = read_u32(block + 0x08);
-            result.flags = read_u32(block + 0x0c);
-            result.minTime = read_f32(block + 0x10);
-            result.targetPercent = read_f32(block + 0x14);
-            result.timeMultiplier = read_f32(block + 0x18);
-            result.maxTime = read_f32(block + 0x1c);
-            result.cameraValue1 = read_f32(block + 0x20);
-            result.cameraValue2 = read_f32(block + 0x24);
+            if (field.payloadSize == BGSCameraShot::kLegacyDataSize)
+            {
+                // Pre-retail 32-byte CAMERA_SHOT_DATA. Load copies it into a zeroed CameraShotLegacyData and then moves
+                // eight of its fields into the live block; m_fTargetPercent and m_fCameraValue2 keep the ResetFormData
+                // values, because this branch does not memset Data.
+                result.action = read_u32(data + 0x00);          // action
+                result.inputObject = read_u32(data + 0x04);     // location
+                result.attacker = read_u32(data + 0x08);        // target
+                result.flags = read_u32(data + 0x0c);           // flags
+                result.minTime = read_f32(data + 0x10);         // playerMult
+                result.timeMultiplier = read_f32(data + 0x14);  // globalMult
+                result.maxTime = read_f32(data + 0x18);         // maxTime
+                result.cameraValue1 = read_f32(data + 0x1c);    // minTime
+            }
+            else
+            {
+                // Load memsets 0x28 bytes and then reads 0x28 bytes, so a short chunk zero-fills every field it does
+                // not cover instead of keeping the ResetFormData defaults.
+                std::uint8_t block[BGSCameraShot::kDataSize] = {};
+                const std::size_t copied = field.payloadSize < sizeof(block) ? field.payloadSize : sizeof(block);
+                std::memcpy(block, data, copied);
+                result.action = read_u32(block + 0x00);
+                result.inputObject = read_u32(block + 0x04);
+                result.attacker = read_u32(block + 0x08);
+                result.flags = read_u32(block + 0x0c);
+                result.minTime = read_f32(block + 0x10);
+                result.targetPercent = read_f32(block + 0x14);
+                result.timeMultiplier = read_f32(block + 0x18);
+                result.maxTime = read_f32(block + 0x1c);
+                result.cameraValue1 = read_f32(block + 0x20);
+                result.cameraValue2 = read_f32(block + 0x24);
+            }
         }
-        // OBND is read by the reference but has no home in this class. Everything else is ignored because the switch has
-        // no default case.
+        // Every other tag is ignored because the switch has no default case.
     }
     return result;
 }
