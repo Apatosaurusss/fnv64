@@ -163,6 +163,8 @@ LoadedFormLookup find_loaded_form(const std::vector<std::string>& paths, FormId 
 struct LoadedFormRegistryResult
 {
     std::size_t liveCount = 0;
+    // Records whose FormID was already live when a later plugin defined it again.
+    std::size_t overrides = 0;
     std::optional<LoadedFormMatch> winner;
     std::string error;
     std::size_t winnerSource = 0;

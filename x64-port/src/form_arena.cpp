@@ -1,0 +1,50 @@
+#include "form_arena.hpp"
+
+#include <new>
+
+FormBase* FormArena::create(std::size_t bytes, Factory factory, void* user) noexcept
+{
+    if (!factory || bytes < sizeof(FormBase))
+        return nullptr;
+    void* memory = allocator_.allocate(bytes);
+    if (!memory)
+        return nullptr;
+
+    FormBase* object = factory(memory, user);
+    if (!object)
+    {
+        allocator_.deallocate(memory);
+        return nullptr;
+    }
+
+    ++liveForms_;
+    liveBytes_ += allocator_.size_of(object);
+    peakBytes_ = liveBytes_ > peakBytes_ ? liveBytes_ : peakBytes_;
+    return object;
+}
+
+bool FormArena::destroy(FormBase* object) noexcept
+{
+    if (!object)
+        return false;
+    // Read the charged size while the block is still ours, then dispatch the destructor of the most derived type and
+    // return the block to the same allocator that produced it.
+    const std::size_t bytes = allocator_.size_of(object);
+    object->~FormBase();
+    const bool released = allocator_.deallocate(object);
+
+    --liveForms_;
+    liveBytes_ -= bytes;
+    return released;
+}
+
+std::size_t FormArena::bytes_of(const FormBase* object) const noexcept
+{
+    return object ? allocator_.size_of(object) : 0;
+}
+
+PooledAllocator& process_allocator() noexcept
+{
+    static PooledAllocator allocator;
+    return allocator;
+}

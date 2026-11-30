@@ -742,7 +742,8 @@ int main(int argc, char** argv)
             std::cerr << result.error << '\n';
             return 1;
         }
-        std::cout << "Indexed " << result.liveCount << " loaded forms\n";
+        std::cout << "Indexed " << result.liveCount << " loaded forms (" << result.overrides
+                  << " overrides)\n";
         if (result.winner)
         {
             const auto payload = read_plugin_record(paths[result.winnerSource], result.winner->record);

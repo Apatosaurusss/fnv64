@@ -373,7 +373,7 @@ PluginFormResolution resolve_plugin_form_id(const std::vector<std::string>& path
     {
         auto error = order.add(path, read_plugin_header(path));
         if (!error.empty())
-            return {0, {}, std::move(error)};
+            return {{}, std::move(error)};
     }
     const auto formId = order.resolve(paths.size() - 1, fileLocalId);
     return {formId, order.name(formId >> 24), {}};
@@ -418,6 +418,8 @@ struct LoadedRecordIndex
     PluginOrder order;
     std::deque<RegisteredRecord> records;
     FormStore registry;
+    // Records whose FormID was already live when a later plugin defined it again.
+    std::size_t overrides = 0;
 
     const RegisteredRecord* find(FormId id) const
     {
@@ -430,7 +432,7 @@ std::string populate_loaded_records(const std::vector<std::string>& paths, Loade
 {
     if (paths.empty() || paths.size() > maxPlugins)
         return orderError;
-    auto& [order, records, registry] = loaded;
+    auto& [order, records, registry, overrides] = loaded;
     for (std::size_t slot = 0; slot < paths.size(); ++slot)
     {
         const auto index = index_plugin(paths[slot]);
@@ -448,6 +450,7 @@ std::string populate_loaded_records(const std::vector<std::string>& paths, Loade
                 auto& current = *static_cast<RegisteredRecord*>(registry.get(*handle));
                 if (current.source != slot || current.record.payloadOffset < record.payloadOffset)
                     current = {slot, record};
+                ++loaded.overrides;
                 continue;
             }
             char signature[5] = {record.type[0], record.type[1], record.type[2], record.type[3], 0};
@@ -466,9 +469,10 @@ LoadedFormRegistryResult index_loaded_forms(const std::vector<std::string>& path
     LoadedRecordIndex loaded;
     auto error = populate_loaded_records(paths, loaded);
     if (!error.empty())
-        return {0, {}, std::move(error)};
+        return {0, 0, {}, std::move(error), 0};
     LoadedFormRegistryResult result;
     result.liveCount = loaded.registry.size();
+    result.overrides = loaded.overrides;
     if (const auto* entry = loaded.find(requested))
     {
         result.winner = LoadedFormMatch{loaded.order.name(entry->source), entry->record};

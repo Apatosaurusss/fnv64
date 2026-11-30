@@ -103,3 +103,20 @@ The x64 form model needs four decisions, and the survey supplies the constraints
 
 `FormStore` (`x64-port/src/form_store.*`) already provides the third piece of machinery: 32-bit handles instead of raw
 pointers, with generation-checked slot reuse. What it lacks is the type tag and the ownership policy.
+
+## The ownership decision (settled 2026-11-30)
+
+**Hybrid: mirror the engine's identity and lifetime, own the storage in the x64 allocator.**
+
+- `FormStore` is the lookup index and never owns anything, exactly as `ms_pFormIDMap` and `ms_pAllForms` do not.
+- `FormBase` is the engine's field set (32-bit `iFormID`, type byte, flag word, two source-file slots) plus a virtual
+  destructor; it is 64-bit-safe and carries no vtable address.
+- `FormArena` allocates `sizeof(T)` through `PooledAllocator` — the engine's own pool/heap routing — constructs in
+  place, and on destruction runs the virtual destructor and returns the block.
+- `FormRegistry` performs the engine's sequence on delete: `SetFormID(0)`, remove from the index, run the destructor,
+  free. Nothing is freed because a handle was dropped.
+
+Why not the alternatives: an owning store would make a handle the only reference and change the meaning of a save
+round trip, since the format and every caller assume a FormID key and explicit deletion; and mirroring outright would
+have to keep x86 addresses, which is the one thing a 64-bit port cannot do. The arena is the swap point — it can be
+replaced without touching a caller, whereas the identity rules cannot.
