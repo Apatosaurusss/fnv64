@@ -1,6 +1,66 @@
 #include "nif_index.hpp"
 #include "test_support.hpp"
 
+#include <cstring>
+
+TEST_CASE(nif_comp_spline_samples_signed_control_points_across_knot_spans)
+{
+    std::vector<std::uint8_t> bytes;
+    const auto append = [&](std::uint32_t value, unsigned width = 4) {
+        for (unsigned i = 0; i < width; ++i)
+            bytes.push_back(static_cast<std::uint8_t>(value >> (8 * i)));
+    };
+    const auto append_float = [&](float value) {
+        std::uint32_t bits{};
+        std::memcpy(&bits, &value, sizeof(bits));
+        append(bits);
+    };
+    append_float(1);
+    append_float(3);
+    append(1); // Spline data
+    append(2); // Basis
+    for (const auto value : {0.0f, 0.0f, 0.0f, 1.0f, 0.0f, 0.0f, 0.0f, 2.0f})
+        append_float(value);
+    const auto handleOffset = bytes.size();
+    append(1); // Translation starts after the first compact scalar
+    append(0xffff);
+    append(0xffff);
+    for (const auto value : {0.0f, 32767.0f, 0.0f, 0.0f, 0.0f, 0.0f})
+        append_float(value);
+    const auto dataOffset = bytes.size();
+    append(1); // One unrelated float control point
+    append_float(12);
+    append(16);
+    append(100, 2);
+    for (const int x : {0, 4096, 12288, 20480, 24576})
+    {
+        append(static_cast<std::uint16_t>(x), 2);
+        append(static_cast<std::uint16_t>(-x), 2);
+        append(0, 2);
+    }
+    const auto basisOffset = bytes.size();
+    append(5);
+    NifIndex index;
+    index.bethesdaVersion = 34;
+    index.types = {"NiBSplineCompTransformInterpolator", "NiBSplineData", "NiBSplineBasisData"};
+    index.blocks = {{0, static_cast<std::uint32_t>(dataOffset), 0},
+                    {1, static_cast<std::uint32_t>(basisOffset - dataOffset), dataOffset},
+                    {2, 4, basisOffset}};
+    for (const auto time : {0.0f, 1.25f, 2.0f, 2.75f, 4.0f})
+    {
+        const auto sample = sample_nif_comp_transform(bytes, index, 0, time);
+        CHECK(sample.error.empty());
+        CHECK(sample.hasTranslation && sample.hasRotation && sample.hasScale);
+        const auto expected = std::max(0.0f, std::min(2.0f, time - 1)) * 12288.0f;
+        CHECK(std::abs(sample.translation[0] - expected) < 0.002f);
+        CHECK(std::abs(sample.translation[1] + expected) < 0.002f);
+        CHECK_EQ(sample.rotation[0], 1.0f);
+        CHECK_EQ(sample.scale, 2.0f);
+    }
+    bytes[handleOffset] = 2;
+    CHECK(!sample_nif_comp_transform(bytes, index, 0, 2).error.empty());
+}
+
 TEST_CASE(nif_sequence_resolves_target_names_across_independent_string_tables)
 {
     constexpr std::uint32_t none = 0xffffffffu;

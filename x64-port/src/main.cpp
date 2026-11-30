@@ -836,8 +836,10 @@ int main(int argc, char** argv)
 
     const bool listTracks = (argc == 5 || argc == 6) && command == "--inspect-nif-entry" &&
         std::string_view(argv[4]) == "--tracks";
+    const bool sampleSpline = argc == 7 && command == "--inspect-nif-entry" &&
+        std::string_view(argv[4]) == "--sample-spline";
     if ((argc == 4 && command == "--read-bsa-entry") ||
-        ((argc == 4 || argc == 5 || listTracks) && command == "--inspect-nif-entry"))
+        ((argc == 4 || argc == 5 || listTracks || sampleSpline) && command == "--inspect-nif-entry"))
     {
         std::optional<std::uint32_t> nodeBlock;
         const bool listNodes = argc == 5 && std::string_view(argv[4]) == "--nodes";
@@ -891,6 +893,36 @@ int main(int argc, char** argv)
             }
             std::cout << "Bethesda version " << index.bethesdaVersion << ", " << index.blocks.size()
                       << " blocks, " << index.types.size() << " types, " << index.roots.size() << " root slots\n";
+            if (sampleSpline)
+            {
+                std::uint32_t block{};
+                float time{};
+                const auto parse = [](std::string_view value, auto& out) {
+                    const auto end = value.data() + value.size();
+                    const auto parsed = std::from_chars(value.data(), end, out);
+                    return parsed.ec == std::errc{} && parsed.ptr == end;
+                };
+                if (!parse(argv[5], block) || !parse(argv[6], time))
+                {
+                    std::cerr << "Expected a decimal interpolator block and sample time\n";
+                    return 2;
+                }
+                const auto sample = sample_nif_comp_transform(content.bytes, index, block, time);
+                if (!sample.error.empty())
+                {
+                    std::cerr << sample.error << '\n';
+                    return 1;
+                }
+                if (sample.hasTranslation)
+                    std::cout << "Translation: " << sample.translation[0] << ' ' << sample.translation[1]
+                              << ' ' << sample.translation[2] << '\n';
+                if (sample.hasRotation)
+                    std::cout << "Rotation (WXYZ): " << sample.rotation[0] << ' ' << sample.rotation[1]
+                              << ' ' << sample.rotation[2] << ' ' << sample.rotation[3] << '\n';
+                if (sample.hasScale)
+                    std::cout << "Scale: " << sample.scale << '\n';
+                return 0;
+            }
             if (nodeBlock || listNodes || listTracks || (index.bethesdaVersion >= 28 && index.bethesdaVersion <= 34))
             {
                 const auto scene = read_nif_node_links(content.bytes, index);
@@ -1110,7 +1142,8 @@ int main(int argc, char** argv)
                             std::cout << "  " << index.string_at(track.nodeName)
                                       << " [" << index.string_at(track.controllerType) << ']';
                             if (track.interpolator < index.blocks.size())
-                                std::cout << ' ' << index.types[index.blocks[track.interpolator].typeIndex];
+                                std::cout << ' ' << index.types[index.blocks[track.interpolator].typeIndex]
+                                          << " block " << track.interpolator;
                             if (target.status == NifTargetStatus::matched)
                             {
                                 std::cout << " -> block " << target.block;
@@ -1158,6 +1191,7 @@ int main(int argc, char** argv)
         std::cerr << "       fnv64_x64 --read-bsa-entry <archive.bsa> <entry-path>\n";
         std::cerr << "       fnv64_x64 --inspect-nif-entry <archive.bsa> <mesh.nif|animation.kf> [decimal-node-block|--nodes]\n";
         std::cerr << "       fnv64_x64 --inspect-nif-entry <archive.bsa> <mesh.nif|animation.kf> --tracks [target-mesh.nif]\n";
+        std::cerr << "       fnv64_x64 --inspect-nif-entry <archive.bsa> <mesh.nif|animation.kf> --sample-spline <block> <time>\n";
         return 2;
     }
 

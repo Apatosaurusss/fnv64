@@ -237,3 +237,17 @@ struct NifTrackTarget
 
 std::vector<NifTrackTarget> resolve_nif_track_targets(const NifSequenceLinks& sequence, const NifIndex& animation,
     const NifSceneLinks& scene, const NifIndex& mesh);
+
+struct NifSplineSample
+{
+    std::string error;
+    std::array<float, 3> translation{};
+    std::array<float, 4> rotation{};
+    float scale = 0;
+    bool hasTranslation = false;
+    bool hasRotation = false;
+    bool hasScale = false;
+};
+
+NifSplineSample sample_nif_comp_transform(const std::vector<std::uint8_t>& bytes, const NifIndex& index,
+    std::uint32_t block, float time);

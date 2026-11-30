@@ -918,3 +918,130 @@ std::vector<NifTrackTarget> resolve_nif_track_targets(const NifSequenceLinks& se
     }
     return result;
 }
+
+NifSplineSample sample_nif_comp_transform(const std::vector<std::uint8_t>& bytes, const NifIndex& index,
+    std::uint32_t blockId, float time)
+{
+    const auto lookup = [&](std::uint32_t id, std::string_view type) -> const NifBlock* {
+        if (id >= index.blocks.size())
+            return nullptr;
+        const auto& block = index.blocks[id];
+        if (block.typeIndex >= index.types.size() || index.types[block.typeIndex] != type ||
+            block.offset > bytes.size() || block.size > bytes.size() - block.offset)
+            return nullptr;
+        return &block;
+    };
+    if (!index.error.empty())
+        return {index.error};
+    const auto* interp = lookup(blockId, "NiBSplineCompTransformInterpolator");
+    if (!interp || index.bethesdaVersion < 28 || index.bethesdaVersion > 34 || !std::isfinite(time))
+        return {"Invalid compressed transform interpolator or sample time"};
+    Cursor fields(bytes, interp->offset, interp->offset + interp->size);
+    float start{}, stop{};
+    std::uint32_t dataId{}, basisId{};
+    const auto read_floats = [&](auto& values) {
+        for (auto& value : values)
+            if (!fields.float32(value))
+                return false;
+        return true;
+    };
+    NifSplineSample sample;
+    std::array<std::uint32_t, 3> handles{};
+    std::array<float, 6> compression{};
+    if (!fields.float32(start) || !fields.float32(stop) || !fields.number(4, dataId) ||
+        !fields.number(4, basisId) || !read_floats(sample.translation) || !read_floats(sample.rotation) ||
+        !fields.float32(sample.scale))
+        return {"Truncated compressed transform"};
+    for (auto& handle : handles)
+        if (!fields.number(4, handle))
+            return {"Truncated compressed transform handles"};
+    if (!read_floats(compression) || fields.remaining())
+        return {"Invalid compressed transform scalar table"};
+
+    constexpr std::uint32_t noHandle = 0xffffu;
+    constexpr float invalid = -std::numeric_limits<float>::max();
+    sample.hasTranslation = sample.translation[0] != invalid;
+    sample.hasRotation = sample.rotation[1] != invalid;
+    sample.hasScale = sample.scale != invalid;
+    if (std::all_of(handles.begin(), handles.end(), [](auto handle) { return handle == noHandle; }))
+        return sample;
+
+    const auto* dataBlock = lookup(dataId, "NiBSplineData");
+    const auto* basisBlock = lookup(basisId, "NiBSplineBasisData");
+    if (!dataBlock || !basisBlock || !std::isfinite(start) || !std::isfinite(stop) || stop < start)
+        return {"Invalid spline links or interval"};
+    Cursor data(bytes, dataBlock->offset, dataBlock->offset + dataBlock->size);
+    Cursor basis(bytes, basisBlock->offset, basisBlock->offset + basisBlock->size);
+    std::uint32_t floatCount{}, shortCount{}, controlCount{};
+    if (!data.number(4, floatCount) || !data.skip(std::size_t{floatCount} * 4) ||
+        !data.number(4, shortCount) || std::size_t{shortCount} * 2 != data.remaining() ||
+        !basis.number(4, controlCount) || basis.remaining() || controlCount < 4 || controlCount > shortCount)
+        return {"Invalid spline control tables"};
+
+    // Cubic clamped uniform knots in span units. Only four control points affect a sample.
+    const auto spans = controlCount - 3;
+    const double normalized = stop == start ? 0.0 :
+        std::clamp((static_cast<double>(time) - start) / (static_cast<double>(stop) - start), 0.0, 1.0);
+    const double parameter = normalized * spans;
+    const auto first = std::min(static_cast<std::uint32_t>(parameter), spans - 1);
+    const auto span = first + 3;
+    const auto knot = [spans](std::uint64_t i) {
+        return static_cast<double>(i <= 3 ? 0 : std::min<std::uint64_t>(i - 3, spans));
+    };
+    std::array<double, 4> weights{1, 0, 0, 0};
+    for (std::uint32_t degree = 1; degree <= 3; ++degree)
+    {
+        double carry = 0;
+        for (std::uint32_t i = 0; i < degree; ++i)
+        {
+            const auto left = knot(span + i + 1 - degree);
+            const auto right = knot(std::uint64_t{span} + i + 1);
+            const auto factor = weights[i] / (right - left);
+            weights[i] = carry + (right - parameter) * factor;
+            carry = (parameter - left) * factor;
+        }
+        weights[degree] = carry;
+    }
+
+    const auto read_channel = [&](unsigned channel, float* values, std::size_t dimension, bool& present) {
+        const auto handle = handles[channel];
+        if (handle == noHandle)
+            return true;
+        if (handle > shortCount || controlCount > (shortCount - handle) / dimension)
+            return false;
+        Cursor points = data;
+        points.skip((handle + std::size_t{first} * dimension) * 2);
+        std::fill_n(values, dimension, 0.0f);
+        for (const auto weight : weights)
+            for (std::size_t component = 0; component < dimension; ++component)
+            {
+                std::uint32_t bits{};
+                if (!points.number(2, bits))
+                    return false;
+                const auto signedValue = bits < 0x8000 ? static_cast<int>(bits) : static_cast<int>(bits) - 0x10000;
+                const auto value = static_cast<float>(signedValue / 32767.0 * compression[channel * 2 + 1] +
+                    compression[channel * 2]);
+                if (!std::isfinite(value))
+                    return false;
+                values[component] += value * static_cast<float>(weight);
+            }
+        present = true;
+        return true;
+    };
+    if (!read_channel(0, sample.translation.data(), sample.translation.size(), sample.hasTranslation) ||
+        !read_channel(1, sample.rotation.data(), sample.rotation.size(), sample.hasRotation) ||
+        !read_channel(2, &sample.scale, 1, sample.hasScale))
+        return {"Invalid compact spline channel"};
+    if (handles[1] != noHandle)
+    {
+        double lengthSquared = 0;
+        for (const auto value : sample.rotation)
+            lengthSquared += static_cast<double>(value) * value;
+        if (!(lengthSquared > 0) || !std::isfinite(lengthSquared))
+            return {"Invalid spline quaternion"};
+        const auto magnitude = std::sqrt(lengthSquared);
+        for (auto& value : sample.rotation)
+            value = static_cast<float>(value / magnitude);
+    }
+    return sample;
+}
