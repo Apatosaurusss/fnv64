@@ -51,8 +51,8 @@ std::vector<std::uint8_t> form_id(std::uint32_t id)
 std::vector<std::uint8_t> obnd()
 {
     std::vector<std::uint8_t> data;
-    for (std::int16_t value : {-10, -20, -30, 40, 50, 60})
-        put_u16(data, static_cast<std::uint16_t>(value));
+    for (int value : {-10, -20, -30, 40, 50, 60})
+        put_u16(data, static_cast<std::uint16_t>(static_cast<std::int16_t>(value)));
     return data;
 }
 
