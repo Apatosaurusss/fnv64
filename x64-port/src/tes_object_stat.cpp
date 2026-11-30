@@ -3,6 +3,7 @@
 #include "tes_object_book.hpp"
 #include "tes_object_cont.hpp"
 #include "tes_object_door.hpp"
+#include "tes_object_key.hpp"
 #include "tes_object_ligh.hpp"
 #include "tes_object_misc.hpp"
 
@@ -150,6 +151,7 @@ void register_builtin_forms()
     register_book_form();
     register_cont_form();
     register_door_form();
+    register_key_form();
     register_ligh_form();
     register_misc_form();
 }

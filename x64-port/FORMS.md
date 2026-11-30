@@ -185,3 +185,19 @@ flags byte marks a scroll.
 tag exists; it does not fabricate a pointer or claim description support. Model texture auxiliaries, destruction data,
 description lookup, and save-game field restoration still need their own port and evidence. Current BOOK tests cover
 record decoding and factory construction, not retail-plugin or save compatibility.
+
+## KEYM: inherited MISC loader, separate form identity
+
+`TESKey` inherits `TESObjectMISC` in `include/TESKey.h` and the engine factory constructs a `TESKey` for type 46
+(`KEYM`). It declares no `Load` override, so the port uses MISC's record-field decoder and constructs a distinct
+`TESKey` object whose type remains 46. This is a source-mapped inheritance reuse, not a filename-based deduplication.
+
+The function map distinguishes its variants: the constructor `0x0050a5a0` is in
+`src/staging/blk_00500000_od.cpp`; `Destroy` and `~TESKey` (`0x0050a670`, `0x0050a6a0`) are in the retail `/Od`
+`src/fallout_shared/teskey.cpp` unit; `teskey_o2_variant.cpp` contributes only the `/O2` adjustor thunk at
+`0x0050a760`. The recipe contains no separate KEYM load body. Therefore the x64 type reuses the proven MISC field
+layout while preserving its own factory type; the x86 multiple-inheritance offsets and thunk are not copied.
+
+The KEYM check constructs a type-46 object with shared MISC fields and rejects malformed shared `DATA`. It validates
+the type distinction and inherited wire layout; plugin-wide KEYM counts, runtime key lookup, and save behavior remain
+unverified.
