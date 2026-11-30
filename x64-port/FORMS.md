@@ -1,0 +1,105 @@
+# TESForm: layout, dispatch, ownership
+
+Facts from `build/units.json` addresses, `include/`, and the reconstructed source. This is the subsystem the
+`TESFile` map called the blocker: everything that owns or looks up a form depends on it.
+
+## Layout
+
+`include/TESForm.h:19` records the PDB shape: **size `0x18`**, bases `BaseFormComponent`, 4 members.
+
+| Offset | Size | Field |
+| --- | ---: | --- |
+| `+0x00` | 4 | vptr (`BaseFormComponent`, itself 4 bytes with 4 virtuals) |
+| `+0x04` | 1 | `cFormType` |
+| `+0x05` | 3 | padding |
+| `+0x08` | 4 | `iFormFlags` |
+| `+0x0c` | 4 | `iFormID` |
+| `+0x10` | 4 | `m_kSourceFiles[0]` — non-owning `TESFile*` |
+| `+0x14` | 4 | `m_kSourceFiles[1]` |
+
+**There is no per-form refcount.** A global counter `DAT_011c54bc` (`0x011c54bc`) counts live forms: the constructor
+increments it, the destructor decrements, and at zero `ReleaseFormDataStructures` (`0x00483b80`) frees the three
+registries.
+
+## Type identity
+
+The type is a single byte at `+0x04`, `0..120` (`include/ENUM_FORM_ID.h`). Record signatures are matched by a
+**121-entry table** at `DAT_01187000` (`0x01187000`), each entry 12 bytes: index byte, fourcc string pointer, packed
+fourcc. `FindFormEnumIndex` (`0x00486890`) linear-scans the packed field with a one-entry cache; `TESFile::FindForm`
+uses the reverse direction.
+
+Creation is `TESDataHandler::CreateFormOfType` (`0x00465110`, 9,832 bytes): **104 `case` labels, 104 distinct
+`new T`**. `TESDataHandler::ConstructObject` (`0x00467bd0`) handles cells, landscapes, worldspaces, topics and navmeshes
+directly, and `GMST` (type 3) is special-cased before the factory — a `GMST` is a `Setting` (`0xc` bytes) in
+`GameSettingCollection`, **not** a `TESForm`.
+
+Dispatch during file load is therefore: packed fourcc → enum index → `switch` in the factory.
+
+## Allocation
+
+Every form is an ordinary `new T`; there is no placement-new path and no form-specific allocator.
+
+- `operator new` = `0x00401000` (`FormHeap_Allocate`) → `MemoryManager::Allocate` (`0x00aa3e40`).
+- `operator delete` = `0x00401030` → `MemoryManager::Deallocate` (`0x00aa4060`).
+- The size passed is the compile-time `sizeof(T)`.
+
+Selected sizes (build-time, not PDB): `TESForm 0x18`, `TESBoundObject 0x30`, `TESObjectREFR 0x68`,
+`TESGlobal 0x28`, `TESObjectCELL 0xe0`, `TESWorldSpace 0xec`, `TESNPC 0x20c`, `TESObjectWEAP 0x388`,
+`TESObjectARMO 0x190`, `TESRace 0x524`.
+
+**Unresolved discrepancy**: `include/TESObject.h:12` says size `0x18` (and `modelloader.cpp:314` asserts it), but the
+PDB records `0x24` with 3 members and two other units assert `0x24`. The extra 12 bytes are unmodelled; the reference
+count API (`AcquireReference`, `DecRef`, `GetRefCount` in `TESObject.h:32-47`) is **declared but not implemented
+anywhere in the tree**. That is the one place a form refcount would live, and it is not reconstructed.
+
+## Ownership
+
+- **Registries are lookup indexes, not owners.** `~TESForm` does not unregister anything; removal is caller-driven.
+- **Explicit deletion is a sequence**: `SetFormID(0)` → `RemoveFromDataStructures` (`0x00483c70`, removes from
+  `ms_pFormIDMap` and the linear `ms_pAllForms`) → virtual deleting destructor → `Deallocate`. `BGSSaveLoadGame::DeleteForm`
+  (`0x0084a9f0`) just calls the virtual `Delete(1)`.
+- **Static forms** are held in `TESDataHandler` typed lists and `pObjectList`.
+- **References** are not in `pObjectList`; they are added to their parent cell with `TESObjectCELL::AddReference`, which is
+  raw-list containment. `RemoveReference` removes without deleting.
+- **Process lists** hold separate raw pointers to actor/projectile references.
+
+### Registries
+
+| Registry | Address | Type | Lookup |
+| --- | --- | --- | --- |
+| `ms_pFormIDMap` | `0x011c54c0` | `NiTPointerMap<uint, TESForm*>`, hash `0x2008d` | `GetFormByID` `0x004839c0` |
+| `ms_pAllForms` | `0x011c54c4` | `NiTLargePrimitiveArray<TESForm*>` | linear scan |
+| `ms_pEditorIDMap` | `0x011c54c8` | `BSTCaseInsensitiveStringMap<TESForm*>`, hash `0xfa1` | `LookupFormByEditorID` `0x00483a00` |
+
+All three are lazily created by `InitializeFormIDMap` (`0x00483a50`) and freed when the live count reaches zero.
+
+## What an x64 design must preserve
+
+Format and semantics:
+
+- `iFormID` stays 32-bit; the high byte is the owning master's compile index; reserved range `1..0x7ff`.
+- The type is one byte `0..120`, and the 121-entry table's order and fourcc values are part of the format.
+- `GMST` keeps routing to `GameSettingCollection`, never to the form factory.
+- `iFormFlags` stays 32-bit with the documented bits; the save/load masks are `0x00912860` for references and
+  `0x40000c20` for others.
+- The static-form / reference split (data handler lists versus parent-cell containment) is semantic.
+
+Free to change:
+
+- `sizeof(TESForm)` and every derived size, and all offsets after the first pointer.
+- Absolute vtable and RTTI addresses; registry bucket counts; the container types, provided lookup semantics survive.
+- The `sizeof(T)` arguments themselves.
+
+## Consequence for the port
+
+The x64 form model needs four decisions, and the survey supplies the constraints for each:
+
+1. **Type dispatch**: a table-driven factory over the 121-entry mapping, with `GMST` carved out.
+2. **Ownership**: whether to keep the engine's "registries index, deletion is explicit" model or move to an owning
+   store. The engine's model is observable through the save loader, which deletes forms explicitly.
+3. **The missing refcount**: `TESObject`'s `AcquireReference`/`DecRef` exist as declarations only. Either reconstruct
+   them (0x24 layout with 12 unmodelled bytes) or replace them with an explicit owner.
+4. **Registry key width**: `FormID` stays 32-bit, but `TESForm*` becomes 64-bit, so `NiTPointerMap` cannot be carried.
+
+`FormStore` (`x64-port/src/form_store.*`) already provides the third piece of machinery: 32-bit handles instead of raw
+pointers, with generation-checked slot reuse. What it lacks is the type tag and the ownership policy.
