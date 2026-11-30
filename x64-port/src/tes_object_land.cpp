@@ -88,11 +88,12 @@ float LandFields::normal_at(std::size_t index, std::size_t component) const noex
     float y = static_cast<float>(read_i8(sample + 1)) / 127.0f;
     float z = static_cast<float>(read_i8(sample + 2)) / 127.0f;
     const float length = std::sqrt(x * x + y * y + z * z);
-    if (length > 0.0f)
+    if (length > 1e-6f)
     {
-        x /= length;
-        y /= length;
-        z /= length;
+        const float inverse = 1.0f / length;
+        x *= inverse;
+        y *= inverse;
+        z *= inverse;
     }
     return component == 0 ? x : component == 1 ? y : z;
 }

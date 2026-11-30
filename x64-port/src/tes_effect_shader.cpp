@@ -197,6 +197,8 @@ EffectShaderFields decode_effect_shader(const std::uint8_t* payload, std::size_t
             std::memcpy(block.data(), &defaults, block.size());
             const std::size_t copied = field.payloadSize <= block.size() ? field.payloadSize : block.size() - 1;
             std::memcpy(block.data(), data, copied);
+            if (field.payloadSize > block.size())
+                block.back() = 0;   // GetChunkData zeroes pdata[maxSize-1] before copying maxSize-1 bytes
             result.data = decode_data(block.data());
         }
         // OBND belongs to TESForm::readOBNDSubRecord and has no TESEffectShader member; everything else is ignored,
