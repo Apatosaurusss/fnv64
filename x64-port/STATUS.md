@@ -48,6 +48,11 @@ Two results look like faults and are not:
   with zero records, and a `CNAM`. There is no record to count.
 - Every master prints `(0 bytes)` because the retail `DATA` subrecord following `MAST` is eight literal zero bytes.
 
+`--check-bsa` also recomputes every stored name hash. Across the same 21 archives that is **182,177 file hashes and
+every folder hash, with zero mismatches** — so `bsa_name_hash` agrees with the engine's own values at scale, not only
+with the 254-name probe corpus. Together the two checks say: our function matches the original function, and the
+original function matches the bytes in the archives.
+
 Step 3 reached 20% after the reference path helpers were wired into live archive lookup and read a 93,047-byte retail mesh through a path containing mixed and repeated separators and a dot segment. The x86 and x64 scratch allocator drivers also agreed on preserving live buffers during out-of-order frees, reusing the first allocation after tail rewind, and regrowing committed space. The x86 driver runs the original allocation and release function bodies with OS page calls supplied by the harness. Original PathBuilder integration and full heap parity remain open.
 
 BSA filename hash sweep: all 182,177 stored hashes matched across 21 installed GOG archives. Fallout - Voices1.bsa has 105 trailing NUL bytes in its declared filename table. The reader accepts NUL padding, rejects nonzero trailing bytes, and rejects payloads that overlap archive metadata.
