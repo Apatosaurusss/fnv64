@@ -49,7 +49,7 @@ struct ImpactSetMapping
 struct ImpactSetFields
 {
     std::string editorId;                   // EDID
-    std::vector<ImpactSetMapping> mappings; // every DATA entry, in record order
+    std::vector<ImpactSetMapping> mappings; // twelve material slots (DATA), index = material type
     std::string error;
 };
 

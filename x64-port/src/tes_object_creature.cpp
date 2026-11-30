@@ -160,10 +160,10 @@ CreatureFields decode_creature(const std::uint8_t* payload, std::size_t size)
             if (!read_form_id(data, field.payloadSize, result.script, "SCRI", result.error))
                 return result;
         }
-        else if (tag == "SPEL")
+        else if (tag == "SPLO")
         {
             FormId spell = 0;
-            if (!read_form_id(data, field.payloadSize, spell, "SPEL", result.error))
+            if (!read_form_id(data, field.payloadSize, spell, "SPLO", result.error))
                 return result;
             result.actorSpells.push_back(spell);
         }

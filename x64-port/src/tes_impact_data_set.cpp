@@ -63,19 +63,16 @@ ImpactSetFields decode_impact_set(const std::uint8_t* payload, std::size_t size)
         }
         else if (tag == "DATA")
         {
-            // Each entry is a material byte followed by a 32-bit FormID. A chunk that ends mid-entry cannot be decoded
-            // as a default, and every complete entry keeps its file order.
-            if (field.payloadSize % BGSImpactDataSet::kEntrySize != 0)
+            // DATA is twelve 32-bit FormIDs, one per material type (reference copies sizeof(ppImpactData) = 48 bytes and
+            // swaps the dwords). A short chunk is zero-filled, so the mapping count is always twelve and the index is
+            // the material type.
+            result.mappings.assign(BGSImpactDataSet::kMaterialCount, ImpactSetMapping{});
+            for (std::size_t slot = 0; slot < BGSImpactDataSet::kMaterialCount; ++slot)
             {
-                result.error = "IPDS DATA is not a whole number of 5-byte impact mappings";
-                return result;
-            }
-            for (std::size_t offset = 0; offset < field.payloadSize; offset += BGSImpactDataSet::kEntrySize)
-            {
-                ImpactSetMapping mapping;
-                mapping.materialType = data[offset];
-                mapping.impactData = read_u32(data + offset + 1);
-                result.mappings.push_back(mapping);
+                const std::size_t offset = slot * 4;
+                result.mappings[slot].materialType = static_cast<std::uint8_t>(slot);
+                if (offset + 4 <= field.payloadSize)
+                    result.mappings[slot].impactData = read_u32(data + offset);
             }
         }
         // Everything else is ignored, as the reference switch has no default case.

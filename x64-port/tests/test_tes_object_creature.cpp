@@ -118,8 +118,8 @@ TEST_CASE(decode_creature_reads_the_reference_tags)
     put_tag(payload, "INAM", form_id(0x0001234c));
     put_tag(payload, "VTCK", form_id(0x0001234d));
     put_tag(payload, "TPLT", form_id(0x0001234e));
-    put_tag(payload, "SPEL", form_id(0x00000100));
-    put_tag(payload, "SPEL", form_id(0x00000101));
+    put_tag(payload, "SPLO", form_id(0x00000100));
+    put_tag(payload, "SPLO", form_id(0x00000101));
 
     std::vector<std::uint8_t> faction;
     put_u32(faction, 0x00000200);

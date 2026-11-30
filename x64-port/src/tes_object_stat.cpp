@@ -7,6 +7,7 @@
 #include "tes_effect_setting.hpp"
 #include "tes_enchantment.hpp"
 #include "tes_hair.hpp"
+#include "tes_idle_marker.hpp"
 #include "tes_image_space.hpp"
 #include "tes_impact_data.hpp"
 #include "tes_impact_data_set.hpp"
@@ -255,6 +256,7 @@ void register_builtin_forms()
     register_enchantment_form();
     register_expl_form();
     register_hair_form();
+    register_idle_marker_form();
     register_hdpt_form();
     register_imad_form();
     register_image_space_form();

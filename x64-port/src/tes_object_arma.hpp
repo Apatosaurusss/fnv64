@@ -51,17 +51,13 @@ struct ArmaFields
     std::uint8_t bipedFlags = 0;           // general/body-part flags, 0x10 cleared on load
     std::uint32_t bodyPartFlags = 0;       // BOD2 first-person flags when present, otherwise the BMDT general flags
 
-    // DNAM. FNV writes a 12-byte block that xEdit describes as int16 DR, uint16 flags, float DT and 4 unused bytes;
-    // the reference copies the same 12 bytes into ArmorData. Later ARMA records reuse the width for two priority bytes,
-    // the weight-slider bytes, a detection sound value and a float weapon adjustment. Both views are retained so a
-    // caller can read whichever one its record uses; FNV's unused tail and the FO4 view overlap by design.
-    std::int16_t damageResistance = 0;     // DNAM +0 (FNV DR)
-    std::uint16_t dataFlags = 0;           // DNAM +2 (FNV flags, bit 0 = Modulates Voice)
-    float damageThreshold = 0.0f;          // DNAM +4 (FNV DT)
-    std::uint8_t malePriority = 0;         // DNAM +0 (later ARMA priority view)
-    std::uint8_t femalePriority = 0;       // DNAM +1
-    std::uint8_t detectionSoundValue = 0;  // DNAM +6
-    float weaponAdjust = 0.0f;             // DNAM +8
+    // DNAM. The reference copies 12 bytes into ArmorData (include/ArmorData.h): uint16 rating at +0, two padding bytes,
+    // float protection at +4, byte flags at +8, byte subtype at +9, two padding bytes. It memsets first, so a short chunk
+    // keeps zeros. The later-game "priority" view does not exist here and is not decoded.
+    std::uint16_t armorRating = 0;          // DNAM +0
+    float armorProtection = 0.0f;           // DNAM +4
+    std::uint8_t dataFlags = 0;             // DNAM +8
+    std::uint8_t armorSubtype = 0;          // DNAM +9
 
     // DATA. int32 value at +0, uint32 max condition at +4, float weight at +8 (TESValueForm/TESWeightForm).
     std::int32_t value = 0;
@@ -121,13 +117,10 @@ public:
     std::uint8_t biped_flags() const noexcept { return bipedFlags_; }
     std::uint32_t body_part_flags() const noexcept { return bodyPartFlags_; }
 
-    std::int16_t damage_resistance() const noexcept { return damageResistance_; }
-    std::uint16_t data_flags() const noexcept { return dataFlags_; }
-    float damage_threshold() const noexcept { return damageThreshold_; }
-    std::uint8_t male_priority() const noexcept { return malePriority_; }
-    std::uint8_t female_priority() const noexcept { return femalePriority_; }
-    std::uint8_t detection_sound_value() const noexcept { return detectionSoundValue_; }
-    float weapon_adjust() const noexcept { return weaponAdjust_; }
+    std::uint16_t armor_rating() const noexcept { return armorRating_; }
+    float armor_protection() const noexcept { return armorProtection_; }
+    std::uint8_t data_flags() const noexcept { return dataFlags_; }
+    std::uint8_t armor_subtype() const noexcept { return armorSubtype_; }
 
     std::int32_t value() const noexcept { return value_; }
     std::uint32_t max_condition() const noexcept { return maxCondition_; }
@@ -149,13 +142,10 @@ private:
     std::uint32_t partMask_ = 0;
     std::uint8_t bipedFlags_ = 0;
     std::uint32_t bodyPartFlags_ = 0;
-    std::int16_t damageResistance_ = 0;
-    std::uint16_t dataFlags_ = 0;
-    float damageThreshold_ = 0.0f;
-    std::uint8_t malePriority_ = 0;
-    std::uint8_t femalePriority_ = 0;
-    std::uint8_t detectionSoundValue_ = 0;
-    float weaponAdjust_ = 0.0f;
+    std::uint16_t armorRating_ = 0;
+    float armorProtection_ = 0.0f;
+    std::uint8_t dataFlags_ = 0;
+    std::uint8_t armorSubtype_ = 0;
     std::int32_t value_ = 0;
     std::uint32_t maxCondition_ = 0;
     float weight_ = 0.0f;

@@ -35,45 +35,48 @@ std::vector<std::uint8_t> text(const char* value)
     return std::vector<std::uint8_t>(value, value + std::strlen(value) + 1);
 }
 
-// One IPDS DATA entry: material type byte followed by the impact FormID, in file order.
-void put_mapping(std::vector<std::uint8_t>& out, std::uint8_t materialType, std::uint32_t impactData)
+// IPDS DATA is twelve consecutive 32-bit FormIDs, one per material type. The slot is the material index.
+std::vector<std::uint8_t> impact_slots(const std::vector<std::uint32_t>& values)
 {
-    out.push_back(materialType);
-    put_u32(out, impactData);
+    std::vector<std::uint8_t> data;
+    for (const auto value : values)
+        put_u32(data, value);
+    data.resize(48, 0);
+    return data;
 }
 } // namespace
 
-TEST_CASE(decode_impact_set_reads_mappings_in_record_order)
+TEST_CASE(decode_impact_set_reads_twelve_material_slots)
 {
     std::vector<std::uint8_t> payload;
     put_tag(payload, "EDID", text("MyImpactSet"));
 
-    std::vector<std::uint8_t> first;
-    put_mapping(first, 0, 0x00000101);   // stone
-    put_mapping(first, 4, 0x00000102);   // metal
-    put_mapping(first, 11, 0x00000103);  // organic glow
-    put_tag(payload, "DATA", first);
+    std::vector<std::uint32_t> slots(12, 0);
+    slots[0] = 0x00000101;    // stone
+    slots[4] = 0x00000102;    // metal
+    slots[11] = 0x00000103;   // organic glow
+    put_tag(payload, "DATA", impact_slots(slots));
 
     // No case in BGSImpactDataSet::Load, so this must not disturb the decoded table.
     put_tag(payload, "ZZZZ", std::vector<std::uint8_t>(5, 0xaa));
 
-    std::vector<std::uint8_t> second;
-    put_mapping(second, 8, 0x00000104);  // water
-    put_tag(payload, "DATA", second);
+    // A later DATA replaces the table rather than appending to it.
+    std::vector<std::uint32_t> replacement(12, 0);
+    replacement[8] = 0x00000104;   // water
+    put_tag(payload, "DATA", impact_slots(replacement));
 
     const auto fields = decode_impact_set(payload.data(), payload.size());
     CHECK(fields.error.empty());
     CHECK_EQ(fields.editorId, std::string("MyImpactSet"));
-    CHECK_EQ(fields.mappings.size(), 4u);
-
-    CHECK_EQ(fields.mappings[0].materialType, 0u);
-    CHECK_EQ(fields.mappings[0].impactData, 0x00000101u);
-    CHECK_EQ(fields.mappings[1].materialType, 4u);
-    CHECK_EQ(fields.mappings[1].impactData, 0x00000102u);
-    CHECK_EQ(fields.mappings[2].materialType, 11u);
-    CHECK_EQ(fields.mappings[2].impactData, 0x00000103u);
-    CHECK_EQ(fields.mappings[3].materialType, 8u);
-    CHECK_EQ(fields.mappings[3].impactData, 0x00000104u);
+    CHECK_EQ(fields.mappings.size(), 12u);
+    CHECK_EQ(fields.mappings[8].materialType, 8u);
+    CHECK_EQ(fields.mappings[8].impactData, 0x00000104u);
+    for (std::size_t index = 0; index < fields.mappings.size(); ++index)
+    {
+        CHECK_EQ(fields.mappings[index].materialType, static_cast<std::uint8_t>(index));
+        if (index != 8)
+            CHECK_EQ(fields.mappings[index].impactData, 0u);
+    }
 }
 
 TEST_CASE(impact_set_defaults_are_an_empty_table)
@@ -90,18 +93,19 @@ TEST_CASE(impact_set_defaults_are_an_empty_table)
     CHECK(form.mappings().empty());
 }
 
-TEST_CASE(decode_impact_set_rejects_a_short_data_entry)
+TEST_CASE(decode_impact_set_zero_fills_a_short_data_chunk)
 {
-    // 4 bytes is a material byte plus a truncated FormID; 7 and 13 also end mid-entry.
+    // GetChunkData copies what exists and leaves the rest zero. A partial entry is therefore zero-filled, not rejected,
+    // and the table always has twelve slots.
     for (const std::size_t size : {std::size_t{4}, std::size_t{7}, std::size_t{13}})
     {
         std::vector<std::uint8_t> payload;
         put_tag(payload, "DATA", std::vector<std::uint8_t>(size, 0x11));
 
         const auto fields = decode_impact_set(payload.data(), payload.size());
-        CHECK(!fields.error.empty());
-        CHECK(fields.error.find("DATA") != std::string::npos);
-        CHECK(fields.mappings.empty());
+        CHECK(fields.error.empty());
+        CHECK_EQ(fields.mappings.size(), 12u);
+        CHECK_EQ(fields.mappings[0].impactData, 0x11111111u);
     }
 }
 
@@ -122,10 +126,10 @@ TEST_CASE(impact_set_constructs_through_the_factory)
     std::vector<std::uint8_t> payload;
     put_tag(payload, "EDID", text("FactoryImpactSet"));
 
-    std::vector<std::uint8_t> data;
-    put_mapping(data, 2, 0x0000abcd);  // grass
-    put_mapping(data, 9, 0x0000abce);  // hollow metal
-    put_tag(payload, "DATA", data);
+    std::vector<std::uint32_t> slots(12, 0);
+    slots[2] = 0x0000abcd;   // grass
+    slots[9] = 0x0000abce;   // hollow metal
+    put_tag(payload, "DATA", impact_slots(slots));
 
     alignas(FormBase) unsigned char memory[512] = {};
     const char* error = nullptr;
@@ -136,11 +140,11 @@ TEST_CASE(impact_set_constructs_through_the_factory)
 
     auto* impactSet = static_cast<BGSImpactDataSet*>(form);
     CHECK_EQ(impactSet->editor_id(), std::string("FactoryImpactSet"));
-    CHECK_EQ(impactSet->mappings().size(), 2u);
-    CHECK_EQ(impactSet->mappings()[0].materialType, 2u);
-    CHECK_EQ(impactSet->mappings()[0].impactData, 0x0000abcdu);
-    CHECK_EQ(impactSet->mappings()[1].materialType, 9u);
-    CHECK_EQ(impactSet->mappings()[1].impactData, 0x0000abceu);
+    CHECK_EQ(impactSet->mappings().size(), 12u);
+    CHECK_EQ(impactSet->mappings()[2].materialType, 2u);
+    CHECK_EQ(impactSet->mappings()[2].impactData, 0x0000abcdu);
+    CHECK_EQ(impactSet->mappings()[9].materialType, 9u);
+    CHECK_EQ(impactSet->mappings()[9].impactData, 0x0000abceu);
     form->~FormBase();
 }
 
@@ -149,7 +153,7 @@ TEST_CASE(impact_set_factory_refuses_a_malformed_record)
     register_impact_set_form();
 
     std::vector<std::uint8_t> payload;
-    put_tag(payload, "DATA", std::vector<std::uint8_t>{0, 1, 2});
+    put_tag(payload, "OBND", std::vector<std::uint8_t>{0, 1, 2});
 
     alignas(FormBase) unsigned char memory[512] = {};
     const char* error = nullptr;

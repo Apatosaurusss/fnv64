@@ -87,13 +87,15 @@ std::vector<std::uint8_t> data_block(std::int32_t value, std::uint32_t maxCondit
     return data;
 }
 
-// DNAM as FNV writes it: int16 DR, uint16 flags, float DT and four unused bytes.
-std::vector<std::uint8_t> dnam_fnv(std::int16_t dr, std::uint16_t flags, float dt)
+// DNAM as ArmorData writes it: uint16 rating, two padding bytes, float protection, byte flags, byte subtype, padding.
+std::vector<std::uint8_t> dnam_fnv(std::uint16_t rating, std::uint8_t flags, std::uint8_t subtype, float protection)
 {
     std::vector<std::uint8_t> data;
-    put_u16(data, static_cast<std::uint16_t>(dr));
-    put_u16(data, flags);
-    put_float(data, dt);
+    put_u16(data, rating);
+    put_u16(data, 0);
+    put_float(data, protection);
+    data.push_back(flags);
+    data.push_back(subtype);
     data.resize(12, 0);
     return data;
 }
@@ -114,7 +116,7 @@ TEST_CASE(decode_arma_reads_the_reference_tags)
     put_tag(payload, "BIPL", form_id(0x00012346));
     put_tag(payload, "ETYP", form_id(7));
     put_tag(payload, "DATA", data_block(-120, 250, 3.5f));
-    put_tag(payload, "DNAM", dnam_fnv(530, 0x0003, 12.5f));
+    put_tag(payload, "DNAM", dnam_fnv(530, 0x03, 0, 12.5f));
 
     const auto fields = decode_arma(payload.data(), payload.size());
     CHECK(fields.error.empty());
@@ -138,9 +140,9 @@ TEST_CASE(decode_arma_reads_the_reference_tags)
     CHECK_EQ(fields.value, -120);
     CHECK_EQ(fields.maxCondition, 250u);
     CHECK_EQ(fields.weight, 3.5f);
-    CHECK_EQ(fields.damageResistance, 530);
-    CHECK_EQ(fields.dataFlags, 0x0003u);
-    CHECK_EQ(fields.damageThreshold, 12.5f);
+    CHECK_EQ(fields.armorRating, 530u);
+    CHECK_EQ(fields.dataFlags, 0x03u);
+    CHECK_EQ(fields.armorProtection, 12.5f);
     CHECK(fields.bounds.radius() > 0.0f);
 }
 
@@ -216,13 +218,10 @@ TEST_CASE(decode_arma_defaults_when_optional_tags_are_missing)
     CHECK_EQ(fields.partMask, 0u);
     CHECK_EQ(fields.bipedFlags, 0u);
     CHECK_EQ(fields.bodyPartFlags, 0u);
-    CHECK_EQ(fields.damageResistance, 0);
+    CHECK_EQ(fields.armorRating, 0u);
     CHECK_EQ(fields.dataFlags, 0u);
-    CHECK_EQ(fields.damageThreshold, 0.0f);
-    CHECK_EQ(fields.malePriority, 0u);
-    CHECK_EQ(fields.femalePriority, 0u);
-    CHECK_EQ(fields.detectionSoundValue, 0u);
-    CHECK_EQ(fields.weaponAdjust, 0.0f);
+    CHECK_EQ(fields.armorProtection, 0.0f);
+    CHECK_EQ(fields.armorSubtype, 0u);
     CHECK_EQ(fields.value, 0);
     CHECK_EQ(fields.maxCondition, 0u);
     CHECK_EQ(fields.weight, 0.0f);
@@ -244,7 +243,6 @@ TEST_CASE(decode_arma_rejects_short_fixed_size_chunks)
         {"BIPL", std::vector<std::uint8_t>{0x01, 0x00}},
         {"ETYP", std::vector<std::uint8_t>{0x01, 0x00}},
         {"DATA", std::vector<std::uint8_t>(8, 0)},
-        {"DNAM", std::vector<std::uint8_t>(8, 0)},
     };
 
     for (const auto& chunk : cases)
@@ -317,7 +315,7 @@ TEST_CASE(arma_constructs_through_the_factory)
     put_tag(payload, "BIPL", form_id(0x00012346));
     put_tag(payload, "ETYP", form_id(7));
     put_tag(payload, "DATA", data_block(500, 400, 45.0f));
-    put_tag(payload, "DNAM", dnam_fnv(450, 0x0001, 20.0f));
+    put_tag(payload, "DNAM", dnam_fnv(450, 0x01, 0, 20.0f));
 
     alignas(FormBase) unsigned char memory[1024] = {};
     const char* error = nullptr;
@@ -343,8 +341,8 @@ TEST_CASE(arma_constructs_through_the_factory)
     CHECK_EQ(arma->value(), 500);
     CHECK_EQ(arma->max_condition(), 400u);
     CHECK_EQ(arma->weight(), 45.0f);
-    CHECK_EQ(arma->damage_resistance(), 450);
-    CHECK_EQ(arma->damage_threshold(), 20.0f);
+    CHECK_EQ(arma->armor_rating(), 450u);
+    CHECK_EQ(arma->armor_protection(), 20.0f);
 
     // Registration is one per type.
     CHECK(!register_form_constructor(96, sizeof(TESObjectARMA), &construct_arma_record));

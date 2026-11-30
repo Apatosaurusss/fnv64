@@ -46,6 +46,7 @@ target_sources(fnv64_core PRIVATE
     src/tes_effect_setting.cpp
     src/tes_enchantment.cpp
     src/tes_hair.cpp
+    src/tes_idle_marker.cpp
     src/tes_image_space.cpp
     src/tes_impact_data.cpp
     src/tes_impact_data_set.cpp
@@ -112,6 +113,7 @@ if(FNV64_BUILD_TESTS)
         tests/test_effect_shader.cpp
         tests/test_tes_effect_setting.cpp
         tests/test_tes_enchantment.cpp
+        tests/test_idle_marker.cpp
         tests/test_tes_hair.cpp
         tests/test_tes_image_space.cpp
         tests/test_tes_impact_data.cpp

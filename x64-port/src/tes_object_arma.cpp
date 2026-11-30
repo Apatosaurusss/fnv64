@@ -64,10 +64,9 @@ TESObjectARMA::TESObjectARMA(ArmaFields fields)
       firstPersonModel_(std::move(fields.firstPersonModel)),
       femaleFirstPersonModel_(std::move(fields.femaleFirstPersonModel)), bounds_(fields.bounds), race_(fields.race),
       addOn_(fields.addOn), partMask_(fields.partMask), bipedFlags_(fields.bipedFlags),
-      bodyPartFlags_(fields.bodyPartFlags), damageResistance_(fields.damageResistance), dataFlags_(fields.dataFlags),
-      damageThreshold_(fields.damageThreshold), malePriority_(fields.malePriority),
-      femalePriority_(fields.femalePriority), detectionSoundValue_(fields.detectionSoundValue),
-      weaponAdjust_(fields.weaponAdjust), value_(fields.value), maxCondition_(fields.maxCondition),
+      bodyPartFlags_(fields.bodyPartFlags), armorRating_(fields.armorRating), armorProtection_(fields.armorProtection),
+      dataFlags_(fields.dataFlags), armorSubtype_(fields.armorSubtype), value_(fields.value),
+      maxCondition_(fields.maxCondition),
       weight_(fields.weight), equipType_(fields.equipType)
 {
     set_form_type(kFormType);
@@ -200,15 +199,15 @@ ArmaFields decode_arma(const std::uint8_t* payload, std::size_t size)
             // width is male/female priority, two weight-slider bytes, two unknown bytes, a detection sound value, one
             // unknown byte and a float weapon adjust. Both readings are populated; the unused tail and the FO4 tail
             // share bytes by design, so each consumer reads the view its game writes.
-            if (!require_size(result, tag, field.payloadSize, 12))
-                return result;
-            result.damageResistance = read_s16(data);
-            result.dataFlags = read_u16(data + 2);
-            result.damageThreshold = read_f32(data + 4);
-            result.malePriority = data[0];
-            result.femalePriority = data[1];
-            result.detectionSoundValue = data[6];
-            result.weaponAdjust = read_f32(data + 8);
+            // ArmorData (include/ArmorData.h): uint16 rating at +0, two padding bytes, float protection at +4,
+            // byte flags at +8, byte subtype at +9. The reference memsets the block first and then copies what the
+            // chunk holds, so a short chunk zero-fills rather than failing.
+            std::uint8_t block[12] = {};
+            std::memcpy(block, data, field.payloadSize < sizeof(block) ? field.payloadSize : sizeof(block));
+            result.armorRating = read_u16(block);
+            result.armorProtection = read_f32(block + 4);
+            result.dataFlags = block[8];
+            result.armorSubtype = block[9];
         }
         // MODT/MO2T/MO3T/MO4T, MODS/MO2S/MO3S/MO4S, MODD/MOSD, ICON/ICO2/MICO/MIC2, DEST/DSTD and BMCT remain with
         // their components or consumers; everything else is ignored because the reference switch has no default case.
