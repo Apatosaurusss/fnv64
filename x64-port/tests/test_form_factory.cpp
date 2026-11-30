@@ -65,16 +65,16 @@ TEST_CASE(form_factory_has_no_case_for_the_types_construct_object_handles)
 TEST_CASE(form_factory_dispatches_to_a_registered_constructor)
 {
     // Types 6 and 7 are now registered by the real x64 form ports; use an unported type here.
-    const auto* entry = reference_form_type(8);
+    const auto* entry = reference_form_type(15);   // TESSkill: has a factory row, no port yet
     CHECK(entry != nullptr);
 
-    CHECK(register_form_constructor(8, &make_factory_form));
-    CHECK_EQ(register_form_constructor(8, &make_factory_form), false);   // one constructor per type
+    CHECK(register_form_constructor(15, &make_factory_form));
+    CHECK_EQ(register_form_constructor(15, &make_factory_form), false);   // one constructor per type
 
     alignas(FormBase) unsigned char memory[64] = {};
     const unsigned char record[4] = {0xab, 0, 0, 0};
     const char* error = "unchanged";
-    FormBase* form = construct_form(8, memory, record, sizeof(record), &error);
+    FormBase* form = construct_form(15, memory, record, sizeof(record), &error);
     CHECK(form != nullptr);
     CHECK(error == nullptr);
     CHECK_EQ(constructorCalls, 1);

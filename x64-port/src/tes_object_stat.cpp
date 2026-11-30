@@ -36,6 +36,7 @@
 #include "tes_object_proj.hpp"
 #include "tes_object_scol.hpp"
 #include "tes_object_weap.hpp"
+#include "tes_package.hpp"
 #include "tes_perk.hpp"
 #include "tes_quest.hpp"
 #include "tes_race.hpp"
@@ -73,7 +74,9 @@
 #include "tes_object_tree.hpp"
 #include "tes_object_door.hpp"
 #include "tes_global.hpp"
+#include "tes_camera_shot.hpp"
 #include "tes_eyes.hpp"
+#include "tes_faction.hpp"
 #include "tes_furniture.hpp"
 #include "tes_menu_icon.hpp"
 #include "tes_voice_type.hpp"
@@ -240,7 +243,9 @@ void register_builtin_forms()
     register_key_form();
     register_ligh_form();
     register_misc_form();
+    register_camera_shot_form();
     register_eyes_form();
+    register_faction_form();
     register_flor_form();
     register_flst_form();
     register_mstt_form();
@@ -287,6 +292,7 @@ void register_builtin_forms()
     register_music_type_form();
     register_note_form();
     register_npc_form();
+    register_package_form();
     register_perk_form();
     register_quest_form();
     register_race_form();

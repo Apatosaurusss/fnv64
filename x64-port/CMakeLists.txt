@@ -28,7 +28,7 @@ add_library(fnv64_core STATIC
     src/save_index.cpp src/virtual_pages.cpp src/nif_index.cpp src/zlib_decode.cpp
     src/form_store.cpp src/path_util.cpp src/collision.cpp src/bsa_hash.cpp src/bs_random.cpp src/vfs.cpp
     src/load_order.cpp src/fixed_pool.cpp src/heap_arena.cpp
-    src/form_arena.cpp src/form_registry.cpp src/form_factory.cpp src/form_load_order.cpp src/tes_object_stat.cpp src/tes_object_acti.cpp src/tes_object_addn.cpp src/tes_object_anio.cpp src/tes_object_cell.cpp src/tes_object_clot.cpp src/tes_object_eczn.cpp src/tes_object_ammo.cpp src/tes_object_ammo_effect.cpp src/tes_object_book.cpp src/tes_object_cont.cpp src/tes_object_door.cpp src/tes_object_flor.cpp src/tes_object_idle.cpp src/tes_object_key.cpp src/tes_object_land.cpp src/tes_object_pwat.cpp src/tes_object_ligh.cpp src/tes_object_flst.cpp src/tes_object_misc.cpp src/tes_object_mstt.cpp src/tes_object_refr.cpp src/tes_object_term.cpp src/tes_object_tree.cpp src/tes_global.cpp src/tes_eyes.cpp src/tes_furniture.cpp src/tes_menu_icon.cpp src/tes_voice_type.cpp src/tes_class.cpp src/tes_object_weap_data.cpp src/tes_grass.cpp src/tes_load_screen.cpp
+    src/form_arena.cpp src/form_registry.cpp src/form_factory.cpp src/form_load_order.cpp src/tes_object_stat.cpp src/tes_object_acti.cpp src/tes_object_addn.cpp src/tes_object_anio.cpp src/tes_object_cell.cpp src/tes_object_clot.cpp src/tes_object_eczn.cpp src/tes_object_ammo.cpp src/tes_object_ammo_effect.cpp src/tes_object_book.cpp src/tes_object_cont.cpp src/tes_object_door.cpp src/tes_object_flor.cpp src/tes_object_idle.cpp src/tes_object_key.cpp src/tes_object_land.cpp src/tes_object_pwat.cpp src/tes_object_ligh.cpp src/tes_object_flst.cpp src/tes_object_misc.cpp src/tes_object_mstt.cpp src/tes_object_refr.cpp src/tes_object_term.cpp src/tes_object_tree.cpp src/tes_global.cpp src/tes_eyes.cpp src/tes_faction.cpp src/tes_furniture.cpp src/tes_menu_icon.cpp src/tes_voice_type.cpp src/tes_class.cpp src/tes_object_weap_data.cpp src/tes_grass.cpp src/tes_load_screen.cpp
     src/recursive_spin_lock.cpp)
 target_include_directories(fnv64_core PUBLIC src)
 target_link_libraries(fnv64_core PUBLIC fnv_zlib)
@@ -72,9 +72,11 @@ target_sources(fnv64_core PRIVATE
     src/tes_lev_spell.cpp
     src/tes_object_lvln.cpp
     src/tes_object_npc.cpp
+    src/tes_camera_shot.cpp
     src/tes_object_proj.cpp
     src/tes_object_scol.cpp
     src/tes_object_weap.cpp
+    src/tes_package.cpp
     src/tes_perk.cpp
     src/tes_quest.cpp
     src/tes_race.cpp
@@ -105,7 +107,7 @@ if(FNV64_BUILD_TESTS)
         tests/test_bsa_hash.cpp tests/test_recursive_spin_lock.cpp tests/test_ni_ref_object.cpp
         tests/test_form_type.cpp tests/test_form_flags.cpp tests/test_save_form_type.cpp
         tests/test_script_commands.cpp tests/test_script_tables.cpp tests/test_vfs.cpp
-        tests/test_load_order.cpp tests/test_fixed_pool.cpp tests/test_heap_arena.cpp tests/test_tes_eyes.cpp tests/test_tes_furniture.cpp tests/test_tes_menu_icon.cpp tests/test_tes_voice_type.cpp tests/test_tes_class.cpp
+        tests/test_load_order.cpp tests/test_fixed_pool.cpp tests/test_heap_arena.cpp tests/test_tes_eyes.cpp tests/test_tes_faction.cpp tests/test_tes_furniture.cpp tests/test_tes_menu_icon.cpp tests/test_tes_voice_type.cpp tests/test_tes_class.cpp
         tests/test_form_registry.cpp tests/test_form_factory.cpp tests/test_tes_object_stat.cpp tests/test_tes_object_acti.cpp tests/test_tes_object_addn.cpp tests/test_tes_object_anio.cpp tests/test_tes_object_cell.cpp tests/test_tes_object_clot.cpp tests/test_tes_object_eczn.cpp tests/test_tes_object_ammo.cpp tests/test_tes_object_ammo_effect.cpp tests/test_tes_object_book.cpp tests/test_tes_object_cont.cpp tests/test_tes_object_door.cpp tests/test_tes_object_flor.cpp tests/test_tes_object_idle.cpp tests/test_tes_object_key.cpp tests/test_tes_object_land.cpp tests/test_tes_object_pwat.cpp tests/test_tes_object_ligh.cpp tests/test_tes_object_flst.cpp tests/test_tes_object_misc.cpp tests/test_tes_object_mstt.cpp tests/test_tes_object_refr.cpp tests/test_tes_object_term.cpp tests/test_tes_object_tree.cpp tests/test_tes_global.cpp tests/test_tes_object_weap_data.cpp tests/test_tes_grass.cpp tests/test_tes_load_screen.cpp
         tests/test_form_load.cpp tests/test_form_load_order.cpp)
     target_include_directories(fnv64_x64_tests PRIVATE tests)
@@ -151,9 +153,11 @@ if(FNV64_BUILD_TESTS)
         tests/test_tes_lev_spell.cpp
         tests/test_tes_object_lvln.cpp
         tests/test_tes_object_npc.cpp
+        tests/test_tes_camera_shot.cpp
         tests/test_tes_object_proj.cpp
         tests/test_tes_object_scol.cpp
         tests/test_tes_object_weap.cpp
+        tests/test_tes_package.cpp
         tests/test_tes_perk.cpp
         tests/test_tes_quest.cpp
         tests/test_tes_race.cpp
