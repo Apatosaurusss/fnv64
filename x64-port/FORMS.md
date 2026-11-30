@@ -201,3 +201,18 @@ layout while preserving its own factory type; the x86 multiple-inheritance offse
 The KEYM check constructs a type-46 object with shared MISC fields and rejects malformed shared `DATA`. It validates
 the type distinction and inherited wire layout; plugin-wide KEYM counts, runtime key lookup, and save behavior remain
 unverified.
+
+## AMMO: pointer fields become FormIDs
+
+`TESAmmo::LoadForm` at `0x00502cd0` is in `src/fallout_shared/tesammo.cpp`, the sole recipe unit containing that
+loader; no alternate AMMO load body is selected from a variant file. The same unit also contains InitItem, destructor,
+save helpers, and menu behavior, which are separate work. `include/TESAmmo.h` and `include/AmmoProjectileData.h`
+describe an x86 runtime class whose projectile and shell-casing members are pointers. The plugin `DAT2` record is a
+fixed 20-byte sequence: flags, three padding bytes, 32-bit projectile FormID, float projectile speed, 32-bit shell
+casing FormID, float damage multiplier. x64 decodes those bytes explicitly, never into the pointer-bearing C++ struct.
+
+`DATA` is an 8-byte characteristics block (float speed, flags byte, three padding bytes). `RLIC` may repeat; the x64
+model stores every effect link as a FormID in file order rather than as nodes of the x86 `BSSimpleList<TESAmmoEffect*>`.
+`SCRI`, `YNAM` and `ZNAM` are also kept as FormIDs. Description and abbreviation arrive under `ONAM` and `QNAM`.
+This validates the record data model and factory only; form-link resolution, ammo effects, save restoration, and retail
+AMMO sweep are not implemented or verified yet.
