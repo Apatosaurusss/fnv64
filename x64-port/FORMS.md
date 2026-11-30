@@ -241,6 +241,23 @@ allowed. The function map contains no alternate EYES loader body; `TESNPC::SwapE
 consumer and does not duplicate this record implementation. This form port does not yet model generic OBND storage,
 save restoration, or NPC eye selection.
 
+## FURN: ACTI record data plus marker mask
+
+The engine factory constructs `TESFurniture` for type 39 (`0x27`), confirmed by case 39 in
+`TESDataHandler::ConstructObject` (`src/fallout_shared/tesdatahandler.cpp`). Its constructor body at `0x00508e00` and
+`TESFurniture::Load` at `0x00508fd0` belong to the same retail `/Od` recipe unit,
+`src/fallout_shared/tesfurniture.cpp`. The same unit includes the `TESObjectACTI` base constructor at `0x005104f0`.
+`tesfurniture_o2_variant.cpp` contains only a guessed secondary-base adjustor thunk at `0x00509a00`, not a second
+constructor or loader, so no alternate FURN body is merged into the port.
+
+FURN's loader handles the ACTI common subrecords (including EDID, OBND, FULL, model, script, sounds, and activation
+prompt) and adds `MNAM`, read into `m_iMarkerCount` as one 32-bit word. The reference field is at `+0x90` in the
+0x94-byte class, but the x64 representation stores the value as `uint32_t` and reuses the semantic ACTI fields without
+copying that layout. Bits 30 and 31 represent can-sit and can-sleep; bits below 32 can also be queried as marker flags.
+ACTI's current record reader still omits destruction-component and texture-swap behavior; this FURN reader inherits
+those limitations. Save behavior, initialization against 3D furniture markers, and runtime furniture interaction are
+not yet ported.
+
 ## GLOB: split source unit for constructor and loader
 
 `TESGlobal` type 6 is created by constructor `0x005a6320` in `src/fallout_shared/tesobjectstat.cpp`, while `Load` at
