@@ -8,6 +8,9 @@
 #include "form_base.hpp"
 #include "tes_object_stat.hpp"   // BoundVolume / OBND
 
+class FormRegistry;
+class TESAmmoEffect;
+
 // TESAmmo (AMMO, form type 41). Reference LoadForm is 0x00502cd0 in the single retail /Od
 // src/fallout_shared/tesammo.cpp unit. Its x86 AmmoProjectileData has pointer members; plugin DAT2 stores 32-bit
 // FormIDs in those slots, so the x64 model retains the serialized IDs until a registry resolves them.
@@ -89,3 +92,5 @@ private:
 
 FormBase* construct_ammo_record(void* memory, const void* record, std::size_t recordBytes);
 void register_ammo_form();
+// Resolve already load-order-normalized effect FormIDs without storing addresses in serialized fields.
+std::vector<TESAmmoEffect*> resolve_ammo_effects(const TESAmmo& ammo, const FormRegistry& registry);

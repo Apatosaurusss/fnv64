@@ -6,7 +6,9 @@
 #include <utility>
 
 #include "form_factory.hpp"
+#include "form_registry.hpp"
 #include "plugin_header.hpp"
+#include "tes_object_ammo_effect.hpp"
 
 namespace
 {
@@ -157,4 +159,13 @@ FormBase* construct_ammo_record(void* memory, const void* record, std::size_t re
 void register_ammo_form()
 {
     register_form_constructor(TESAmmo::kFormType, sizeof(TESAmmo), &construct_ammo_record);
+}
+
+std::vector<TESAmmoEffect*> resolve_ammo_effects(const TESAmmo& ammo, const FormRegistry& registry)
+{
+    std::vector<TESAmmoEffect*> resolved;
+    resolved.reserve(ammo.effects().size());
+    for (const auto id : ammo.effects())
+        resolved.push_back(registry.find_as<TESAmmoEffect>(id));
+    return resolved;
 }

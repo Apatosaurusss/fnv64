@@ -216,3 +216,12 @@ model stores every effect link as a FormID in file order rather than as nodes of
 `SCRI`, `YNAM` and `ZNAM` are also kept as FormIDs. Description and abbreviation arrive under `ONAM` and `QNAM`.
 This validates the record data model and factory only; form-link resolution, ammo effects, save restoration, and retail
 AMMO sweep are not implemented or verified yet.
+
+`AMEF` is the concrete target of those `RLIC` FormIDs: `TESAmmoEffect` is factory type 114, verified by
+`tesdatahandler.cpp` case 114 and its constructor setting `ENUM_FORM_ID_AMEF_ID`. Its loader at `0x00599d70` is in the
+single retail `/Od` `src/fallout_shared/tesammoeffect.cpp` unit. `Load` accepts `EDID`, `OBND`, `FULL`, and a 12-byte
+`DATA` block. The decomp does not establish all 12 bytes' meanings, so the x64 type preserves them byte-for-byte
+instead of guessing fields or carrying the x86 0x30-byte layout. Ammo effect resolution now asks the registry for type
+114 and returns a native pointer-sized address per stored FormID, leaving unresolved or wrong-type links null. This is
+the lookup boundary only; the engine's load-time master remap, warning behavior, effect ordering for calculations, and
+`ApplyAmmoEffects` remain open.

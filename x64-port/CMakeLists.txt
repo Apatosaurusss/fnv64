@@ -28,7 +28,7 @@ add_library(fnv64_core STATIC
     src/save_index.cpp src/virtual_pages.cpp src/nif_index.cpp src/zlib_decode.cpp
     src/form_store.cpp src/path_util.cpp src/collision.cpp src/bsa_hash.cpp src/bs_random.cpp src/vfs.cpp
     src/load_order.cpp src/fixed_pool.cpp src/heap_arena.cpp
-    src/form_arena.cpp src/form_registry.cpp src/form_factory.cpp src/form_load_order.cpp src/tes_object_stat.cpp src/tes_object_acti.cpp src/tes_object_ammo.cpp src/tes_object_book.cpp src/tes_object_cont.cpp src/tes_object_door.cpp src/tes_object_key.cpp src/tes_object_ligh.cpp src/tes_object_misc.cpp
+    src/form_arena.cpp src/form_registry.cpp src/form_factory.cpp src/form_load_order.cpp src/tes_object_stat.cpp src/tes_object_acti.cpp src/tes_object_ammo.cpp src/tes_object_ammo_effect.cpp src/tes_object_book.cpp src/tes_object_cont.cpp src/tes_object_door.cpp src/tes_object_key.cpp src/tes_object_ligh.cpp src/tes_object_misc.cpp
     src/recursive_spin_lock.cpp)
 target_include_directories(fnv64_core PUBLIC src)
 target_link_libraries(fnv64_core PUBLIC fnv_zlib)
@@ -51,7 +51,7 @@ if(FNV64_BUILD_TESTS)
         tests/test_form_type.cpp tests/test_form_flags.cpp tests/test_save_form_type.cpp
         tests/test_script_commands.cpp tests/test_script_tables.cpp tests/test_vfs.cpp
         tests/test_load_order.cpp tests/test_fixed_pool.cpp tests/test_heap_arena.cpp
-        tests/test_form_registry.cpp tests/test_form_factory.cpp tests/test_tes_object_stat.cpp tests/test_tes_object_acti.cpp tests/test_tes_object_ammo.cpp tests/test_tes_object_book.cpp tests/test_tes_object_cont.cpp tests/test_tes_object_door.cpp tests/test_tes_object_key.cpp tests/test_tes_object_ligh.cpp tests/test_tes_object_misc.cpp
+        tests/test_form_registry.cpp tests/test_form_factory.cpp tests/test_tes_object_stat.cpp tests/test_tes_object_acti.cpp tests/test_tes_object_ammo.cpp tests/test_tes_object_ammo_effect.cpp tests/test_tes_object_book.cpp tests/test_tes_object_cont.cpp tests/test_tes_object_door.cpp tests/test_tes_object_key.cpp tests/test_tes_object_ligh.cpp tests/test_tes_object_misc.cpp
         tests/test_form_load.cpp tests/test_form_load_order.cpp)
     target_include_directories(fnv64_x64_tests PRIVATE tests)
     target_link_libraries(fnv64_x64_tests PRIVATE fnv64_core)

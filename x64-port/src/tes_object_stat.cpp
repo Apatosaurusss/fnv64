@@ -1,6 +1,7 @@
 #include "tes_object_stat.hpp"
 #include "tes_object_acti.hpp"
 #include "tes_object_ammo.hpp"
+#include "tes_object_ammo_effect.hpp"
 #include "tes_object_book.hpp"
 #include "tes_object_cont.hpp"
 #include "tes_object_door.hpp"
@@ -150,6 +151,7 @@ void register_builtin_forms()
     register_form_constructor(32, sizeof(TESObjectSTAT), &construct_stat_record);
     register_acti_form();
     register_ammo_form();
+    register_ammo_effect_form();
     register_book_form();
     register_cont_form();
     register_door_form();
