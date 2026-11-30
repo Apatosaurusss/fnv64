@@ -4,6 +4,7 @@ namespace
 {
 // TESDataHandler::CreateFormOfType is a switch of `new T`; this is the same dispatch, filled as types are ported.
 FormConstructor g_constructors[121] = {};
+std::size_t g_portSizes[121] = {};
 } // namespace
 
 const ReferenceFormType* reference_form_type(std::uint8_t type) noexcept
@@ -17,12 +18,28 @@ const ReferenceFormType* reference_form_type(std::uint8_t type) noexcept
 
 bool register_form_constructor(std::uint8_t type, FormConstructor construct) noexcept
 {
+    return register_form_constructor(type, 0, construct);
+}
+
+bool register_form_constructor(std::uint8_t type, std::size_t portSize, FormConstructor construct) noexcept
+{
     if (!construct || type >= 121 || !reference_form_type(type))
         return false;
     if (g_constructors[type])
         return false;
     g_constructors[type] = construct;
+    g_portSizes[type] = portSize;
     return true;
+}
+
+std::size_t port_form_size(std::uint8_t type) noexcept
+{
+    return type < 121 ? g_portSizes[type] : 0;
+}
+
+FormConstructor form_constructor(std::uint8_t type) noexcept
+{
+    return type < 121 ? g_constructors[type] : nullptr;
 }
 
 FormBase* construct_form(std::uint8_t type, void* memory, const void* record, std::size_t recordBytes,

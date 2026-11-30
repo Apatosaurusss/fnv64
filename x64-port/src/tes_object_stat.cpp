@@ -1,4 +1,8 @@
 #include "tes_object_stat.hpp"
+#include "tes_object_acti.hpp"
+#include "tes_object_cont.hpp"
+#include "tes_object_ligh.hpp"
+#include "tes_object_misc.hpp"
 
 #include <cmath>
 #include <cstring>
@@ -123,5 +127,9 @@ FormBase* construct_stat_record(void* memory, const void* record, std::size_t re
 
 void register_builtin_forms()
 {
-    register_form_constructor(32, &construct_stat_record);
+    register_form_constructor(32, sizeof(TESObjectSTAT), &construct_stat_record);
+    register_acti_form();
+    register_cont_form();
+    register_ligh_form();
+    register_misc_form();
 }

@@ -1,0 +1,115 @@
+#include "form_factory.hpp"
+#include "tes_object_acti.hpp"
+#include "test_support.hpp"
+
+#include <cstdint>
+#include <cstring>
+#include <new>
+#include <string>
+#include <vector>
+
+namespace
+{
+void put_u16(std::vector<std::uint8_t>& out, std::uint16_t value)
+{
+    out.push_back(static_cast<std::uint8_t>(value & 0xff));
+    out.push_back(static_cast<std::uint8_t>(value >> 8));
+}
+
+void put_u32(std::vector<std::uint8_t>& out, std::uint32_t value)
+{
+    for (int i = 0; i < 4; ++i)
+        out.push_back(static_cast<std::uint8_t>((value >> (8 * i)) & 0xff));
+}
+
+void put_tag(std::vector<std::uint8_t>& out, const char* tag, const std::vector<std::uint8_t>& data)
+{
+    out.insert(out.end(), tag, tag + 4);
+    put_u16(out, static_cast<std::uint16_t>(data.size()));
+    out.insert(out.end(), data.begin(), data.end());
+}
+
+std::vector<std::uint8_t> text(const char* value)
+{
+    return std::vector<std::uint8_t>(value, value + std::strlen(value) + 1);
+}
+
+std::vector<std::uint8_t> form_id(std::uint32_t id)
+{
+    std::vector<std::uint8_t> data;
+    put_u32(data, id);
+    return data;
+}
+} // namespace
+
+TEST_CASE(decode_acti_reads_the_reference_tags)
+{
+    std::vector<std::uint8_t> payload;
+    put_tag(payload, "EDID", text("MyActivator"));
+    put_tag(payload, "MODL", text("activator\\lever.nif"));
+    put_tag(payload, "FULL", text("Lever"));
+    put_tag(payload, "SCRI", form_id(0x00012345));
+    put_tag(payload, "SNAM", form_id(0x00012346));
+    put_tag(payload, "VNAM", form_id(0x00012347));
+    put_tag(payload, "INAM", form_id(0x00012348));
+    put_tag(payload, "WNAM", form_id(0x00012349));
+    put_tag(payload, "RNAM", form_id(0x0001234a));
+    put_tag(payload, "XATO", text("Pull"));
+
+    const auto fields = decode_acti(payload.data(), payload.size());
+    CHECK(fields.error.empty());
+    CHECK_EQ(fields.editorId, std::string("MyActivator"));
+    CHECK_EQ(fields.model, std::string("activator\\lever.nif"));
+    CHECK_EQ(fields.fullName, std::string("Lever"));
+    CHECK_EQ(fields.script, 0x00012345u);
+    CHECK_EQ(fields.loopingSound, 0x00012346u);
+    CHECK_EQ(fields.activateSound, 0x00012347u);
+    CHECK_EQ(fields.radioTemplate, 0x00012348u);
+    CHECK_EQ(fields.waterForm, 0x00012349u);
+    CHECK_EQ(fields.radioStation, 0x0001234au);
+    CHECK_EQ(fields.activationPrompt, std::string("Pull"));
+    CHECK_EQ(fields.bounds.present, false);
+}
+
+TEST_CASE(decode_acti_defaults_when_optional_tags_are_missing)
+{
+    std::vector<std::uint8_t> payload;
+    put_tag(payload, "EDID", text("Empty"));
+
+    const auto fields = decode_acti(payload.data(), payload.size());
+    CHECK(fields.error.empty());
+    CHECK(fields.model.empty());
+    CHECK_EQ(fields.script, 0u);
+    CHECK_EQ(fields.activationPrompt, std::string());
+}
+
+TEST_CASE(decode_acti_rejects_a_short_fixed_size_chunk)
+{
+    std::vector<std::uint8_t> payload;
+    put_tag(payload, "SCRI", std::vector<std::uint8_t>{1, 2});
+
+    const auto fields = decode_acti(payload.data(), payload.size());
+    CHECK(!fields.error.empty());
+}
+
+TEST_CASE(acti_constructs_through_the_factory)
+{
+    register_builtin_forms();
+
+    std::vector<std::uint8_t> payload;
+    put_tag(payload, "EDID", text("Lever"));
+    put_tag(payload, "MODL", text("activator\\lever.nif"));
+    put_tag(payload, "SCRI", form_id(0x00012345));
+
+    alignas(FormBase) unsigned char memory[512] = {};
+    const char* error = nullptr;
+    FormBase* form = construct_form(21, memory, payload.data(), payload.size(), &error);
+    CHECK(form != nullptr);
+    CHECK(error == nullptr);
+    CHECK_EQ(form->form_type(), 21u);
+
+    auto* acti = static_cast<TESObjectACTI*>(form);
+    CHECK_EQ(acti->model(), std::string("activator\\lever.nif"));
+    CHECK_EQ(acti->script(), 0x00012345u);
+    form->~FormBase();
+}
