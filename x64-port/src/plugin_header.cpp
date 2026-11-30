@@ -140,42 +140,47 @@ PluginHeaderResult decode_header(ReadOnlyFile& input)
 
 } // namespace
 
-PluginSubrecordIndex index_plugin_subrecords(const std::vector<std::uint8_t>& payload)
+PluginSubrecordIndex index_plugin_subrecords(const std::uint8_t* payload, std::size_t size)
 {
     constexpr std::size_t maximumSubrecords = 1u << 20;
     PluginSubrecordIndex result;
     std::optional<std::uint32_t> extendedSize;
     std::size_t cursor = 0;
-    while (cursor < payload.size())
+    while (cursor < size)
     {
-        if (payload.size() - cursor < kSubrecordHeaderSize)
+        if (size - cursor < kSubrecordHeaderSize)
             return {{}, "Truncated subrecord header"};
-        const auto* header = payload.data() + cursor;
+        const auto* header = payload + cursor;
         const auto shortSize = read_u16(header + 4);
         cursor += kSubrecordHeaderSize;
         if (std::memcmp(header, "XXXX", 4) == 0)
         {
-            if (extendedSize || shortSize != 4 || payload.size() - cursor < 4)
+            if (extendedSize || shortSize != 4 || size - cursor < 4)
                 return {{}, "Invalid extended subrecord size"};
-            extendedSize = read_u32(payload.data() + cursor);
+            extendedSize = read_u32(payload + cursor);
             cursor += 4;
             continue;
         }
 
-        const auto size = extendedSize.value_or(shortSize);
+        const auto declared = extendedSize.value_or(shortSize);
         extendedSize.reset();
-        if (size > payload.size() - cursor)
+        if (declared > size - cursor)
             return {{}, "Subrecord exceeds payload bounds"};
         if (result.fields.size() == maximumSubrecords)
             return {{}, "Subrecord count exceeds supported limit"};
-        PluginSubrecord entry{{}, cursor, size};
+        PluginSubrecord entry{{}, cursor, declared};
         std::memcpy(entry.type.data(), header, entry.type.size());
         result.fields.push_back(entry);
-        cursor += size;
+        cursor += declared;
     }
     if (extendedSize)
         return {{}, "Extended size has no following subrecord"};
     return result;
+}
+
+PluginSubrecordIndex index_plugin_subrecords(const std::vector<std::uint8_t>& payload)
+{
+    return index_plugin_subrecords(payload.data(), payload.size());
 }
 
 PluginHeaderResult read_plugin_header(const std::string& path)

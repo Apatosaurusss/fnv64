@@ -37,7 +37,12 @@ FormBase* construct_form(std::uint8_t type, void* memory, const void* record, st
         return nullptr;
     }
     if (FormConstructor construct = g_constructors[type])
-        return construct(memory, record, recordBytes);
+    {
+        FormBase* form = construct(memory, record, recordBytes);
+        if (!form && error)
+            *error = "form constructor rejected the record";
+        return form;
+    }
     if (error)
         *error = reference_form_type(type) ? "form type not ported yet"
                                            : "handled by ConstructObject, not the factory";

@@ -3,6 +3,9 @@
 #include <cstddef>
 #include <cstdint>
 #include <optional>
+#include <string>
+#include <string_view>
+#include <unordered_map>
 #include <vector>
 
 #include "form_arena.hpp"
@@ -56,6 +59,11 @@ public:
     // Keeps the index copy and the object's field in step.
     bool set_flags(FormHandle handle, std::uint32_t flags);
 
+    // SetEditorID / LookupFormByEditorID (0x00483a00). The map is case-insensitive and one string names one form; an
+    // empty id clears the entry. The engine keeps the string as the map key, which is why no form field holds it.
+    bool set_editor_id(FormHandle handle, std::string_view editorId);
+    FormBase* find_by_editor_id(std::string_view editorId) const;
+
     std::size_t live_forms() const noexcept { return store_.size(); }
     std::vector<FormId> ids() const { return store_.ids(); }
 
@@ -72,4 +80,7 @@ private:
     FormArena arena_;
     // TESSaveLoadGame::m_DeferredDeleteList: unregistered forms waiting for the destructor.
     std::vector<FormBase*> deferred_;
+    // ms_pEditorIDMap: case-folded key -> handle, plus the handle's key so deletion can erase it in O(1).
+    std::unordered_map<std::string, FormHandle> editorIds_;
+    std::unordered_map<FormHandle, std::string> editorIdByHandle_;
 };

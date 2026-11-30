@@ -82,6 +82,8 @@ struct PluginSubrecordIndex
 
 // Offsets are relative to the decoded payload.
 PluginSubrecordIndex index_plugin_subrecords(const std::vector<std::uint8_t>& payload);
+// The same walk without copying the payload, for callers that already own the bytes.
+PluginSubrecordIndex index_plugin_subrecords(const std::uint8_t* payload, std::size_t size);
 
 using GameSettingValue = std::variant<std::int32_t, float, std::string>;
 

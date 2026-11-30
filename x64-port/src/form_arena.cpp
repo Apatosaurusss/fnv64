@@ -10,7 +10,16 @@ FormBase* FormArena::create(std::size_t bytes, Factory factory, void* user) noex
     if (!memory)
         return nullptr;
 
-    FormBase* object = factory(memory, user);
+    FormBase* object = nullptr;
+    try
+    {
+        object = factory(memory, user);
+    }
+    catch (...)
+    {
+        allocator_.deallocate(memory);
+        return nullptr;
+    }
     if (!object)
     {
         allocator_.deallocate(memory);

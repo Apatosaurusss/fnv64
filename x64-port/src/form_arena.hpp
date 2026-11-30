@@ -14,14 +14,15 @@
 class FormArena
 {
 public:
-    // memory is at least `bytes` wide and aligned for FormBase; user is passed straight through.
+    // memory is at least `bytes` wide and aligned for FormBase; user is passed straight through. A factory may throw
+    // (a form's strings are not POD); create catches, releases the block and returns null.
     using Factory = FormBase* (*)(void* memory, void* user);
 
     explicit FormArena(PooledAllocator& allocator) noexcept : allocator_(allocator) {}
     FormArena(const FormArena&) = delete;
     FormArena& operator=(const FormArena&) = delete;
 
-    // Null when the allocation fails, or when the factory declines (the block is released in that case).
+    // Null when the allocation fails, or when the factory declines or throws (the block is released in both cases).
     FormBase* create(std::size_t bytes, Factory factory, void* user) noexcept;
     // Runs the virtual destructor and returns the block. False for null; the caller must not use the pointer after.
     bool destroy(FormBase* object) noexcept;

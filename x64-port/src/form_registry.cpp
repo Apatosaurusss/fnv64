@@ -1,5 +1,17 @@
 #include "form_registry.hpp"
 
+namespace
+{
+std::string folded(std::string_view text)
+{
+    std::string result(text);
+    for (char& c : result)
+        if (c >= 'A' && c <= 'Z')
+            c = static_cast<char>(c - 'A' + 'a');
+    return result;
+}
+} // namespace
+
 FormHandle FormRegistry::create(FormId id, std::uint8_t formType, std::uint32_t flags, std::size_t bytes,
                                 FormArena::Factory factory, void* user)
 {
@@ -43,8 +55,14 @@ bool FormRegistry::queue_delete(FormHandle handle)
     form->set_form_id(0);              // SetFormID(0): RemoveKey, RemoveIDFromDataHandler, iFormID = 0
     if (!store_.remove(handle))
         return false;
-    // The editor-ID map is part of the index and is cleared here; the form itself survives until the deferred list is
-    // flushed, which is what lets a caller keep a pointer to it for the rest of the frame.
+    // DeleteForm also clears the editor ID, which removes the ms_pEditorIDMap entry.
+    if (const auto existing = editorIdByHandle_.find(handle); existing != editorIdByHandle_.end())
+    {
+        editorIds_.erase(existing->second);
+        editorIdByHandle_.erase(existing);
+    }
+    // The form itself survives until the deferred list is flushed, which is what lets a caller keep a pointer to it
+    // for the rest of the frame.
     deferred_.push_back(form);
     return true;
 }
@@ -104,6 +122,31 @@ bool FormRegistry::set_flags(FormHandle handle, std::uint32_t flags)
         return false;
     form->set_form_flags(flags);
     return store_.set_flags(handle, flags);
+}
+
+bool FormRegistry::set_editor_id(FormHandle handle, std::string_view editorId)
+{
+    if (!get(handle))
+        return false;
+    if (const auto existing = editorIdByHandle_.find(handle); existing != editorIdByHandle_.end())
+    {
+        editorIds_.erase(existing->second);
+        editorIdByHandle_.erase(existing);
+    }
+    if (editorId.empty())
+        return true;
+    const auto key = folded(editorId);
+    editorIds_[key] = handle;          // last form to claim a string wins, as the map's SetAt does
+    editorIdByHandle_[handle] = key;
+    return true;
+}
+
+FormBase* FormRegistry::find_by_editor_id(std::string_view editorId) const
+{
+    if (editorId.empty())
+        return nullptr;
+    const auto found = editorIds_.find(folded(editorId));
+    return found == editorIds_.end() ? nullptr : get(found->second);
 }
 
 bool FormRegistry::matches_index(FormHandle handle) const

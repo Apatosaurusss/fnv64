@@ -262,3 +262,33 @@ TEST_CASE(form_registry_refuses_bad_input_without_changing_anything)
     CHECK_EQ(registry.live_forms(), 0u);
     CHECK_EQ(registry.arena().live_forms(), 0u);
 }
+TEST_CASE(form_registry_editor_ids_are_case_insensitive_and_owned_by_the_index)
+{
+    PooledAllocator allocator;
+    FormRegistry registry(allocator);
+    reset_counters();
+
+    int seed = 0;
+    const auto first = registry.create(0x000000a0, 32, 0, sizeof(TestForm), &make_test_form, &seed);
+    const auto second = registry.create(0x000000a1, 32, 0, sizeof(TestForm), &make_test_form, &seed);
+    CHECK(registry.set_editor_id(first, "MyStatic"));
+    CHECK(registry.set_editor_id(second, "OtherStatic"));
+
+    CHECK_EQ(registry.find_by_editor_id("mystatic"), registry.find(0x000000a0));
+    CHECK_EQ(registry.find_by_editor_id("MYSTATIC"), registry.find(0x000000a0));
+    CHECK_EQ(registry.find_by_editor_id("OtherStatic"), registry.find(0x000000a1));
+    CHECK(registry.find_by_editor_id("Missing") == nullptr);
+
+    // Renaming the editor ID drops the old key; an empty ID clears the entry.
+    CHECK(registry.set_editor_id(first, "Renamed"));
+    CHECK(registry.find_by_editor_id("MyStatic") == nullptr);
+    CHECK_EQ(registry.find_by_editor_id("renamed"), registry.find(0x000000a0));
+    CHECK(registry.set_editor_id(first, ""));
+    CHECK(registry.find_by_editor_id("Renamed") == nullptr);
+    CHECK_EQ(registry.find_by_editor_id("OtherStatic"), registry.find(0x000000a1));
+
+    // DeleteForm clears the editor ID, so a later lookup cannot reach a dead form.
+    CHECK(registry.queue_delete(second));
+    CHECK(registry.find_by_editor_id("OtherStatic") == nullptr);
+    CHECK(registry.flush_deletions() == 1u);
+}
