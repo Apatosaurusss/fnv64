@@ -34,7 +34,7 @@ TEST_CASE(form_store_adds_and_finds_forms)
     CHECK_EQ(store.size(), 0u);
     CHECK_EQ(store.find(0x00001234).has_value(), false);
 
-    const auto handle = store.add(0x00001234, &anchor_a);
+    const auto handle = store.add(0x00001234, 6, &anchor_a);
     CHECK(handle != kInvalidHandle);
     CHECK_EQ(store.size(), 1u);
     CHECK_EQ(store.get(handle), static_cast<void*>(&anchor_a));
@@ -47,8 +47,8 @@ TEST_CASE(form_store_adds_and_finds_forms)
 TEST_CASE(form_store_replace_keeps_the_handle_and_swaps_the_form)
 {
     FormStore store;
-    const auto handle = store.add(0x00001234, &anchor_a);
-    const auto replaced = store.add(0x00001234, &anchor_b);
+    const auto handle = store.add(0x00001234, 6, &anchor_a);
+    const auto replaced = store.add(0x00001234, 6, &anchor_b);
 
     // A later plugin overrides an earlier entry: one live entry, same handle, new form.
     CHECK_EQ(store.size(), 1u);
@@ -59,7 +59,7 @@ TEST_CASE(form_store_replace_keeps_the_handle_and_swaps_the_form)
 TEST_CASE(form_store_removal_invalidates_the_handle)
 {
     FormStore store;
-    const auto handle = store.add(0x00001234, &anchor_a);
+    const auto handle = store.add(0x00001234, 6, &anchor_a);
     CHECK(store.remove(handle));
     CHECK_EQ(store.size(), 0u);
     CHECK_EQ(store.get(handle), nullptr);
@@ -71,11 +71,11 @@ TEST_CASE(form_store_removal_invalidates_the_handle)
 TEST_CASE(form_store_slot_reuse_cannot_alias_an_old_handle)
 {
     FormStore store;
-    const auto first = store.add(0x00000001, &anchor_a);
+    const auto first = store.add(0x00000001, 3, &anchor_a);
     CHECK(store.remove(first));
 
     // The freed slot is reused, but the generation bump makes the old handle stale.
-    const auto second = store.add(0x00000002, &anchor_b);
+    const auto second = store.add(0x00000002, 3, &anchor_b);
     CHECK(second != first);
     CHECK_EQ(store.get(first), nullptr);
     CHECK_EQ(store.get(second), static_cast<void*>(&anchor_b));
@@ -84,17 +84,17 @@ TEST_CASE(form_store_slot_reuse_cannot_alias_an_old_handle)
 TEST_CASE(form_store_retires_a_slot_before_generation_wrap)
 {
     FormStore store;
-    const auto first = store.add(0x00010000, &anchor_a);
+    const auto first = store.add(0x00010000, 6, &anchor_a);
     auto current = first;
     for (std::uint32_t cycle = 0; cycle < 255; ++cycle)
     {
         CHECK(store.remove(current));
         CHECK_EQ(store.get(first), nullptr);
         if (cycle != 254)
-            current = store.add(0x00020000 + cycle, &anchor_b);
+            current = store.add(0x00020000 + cycle, 6, &anchor_b);
     }
 
-    const auto afterRetirement = store.add(0x00030000, &anchor_b);
+    const auto afterRetirement = store.add(0x00030000, 6, &anchor_b);
     CHECK(afterRetirement != first);
     CHECK_EQ(store.get(first), nullptr);
     CHECK_EQ(store.get(afterRetirement), static_cast<void*>(&anchor_b));
@@ -103,9 +103,9 @@ TEST_CASE(form_store_retires_a_slot_before_generation_wrap)
 TEST_CASE(form_store_lists_ids_in_order)
 {
     FormStore store;
-    store.add(0x00000003, &anchor_a);
-    store.add(0x00000001, &anchor_a);
-    store.add(0xff000002, &anchor_a);
+    store.add(0x00000003, 3, &anchor_a);
+    store.add(0x00000001, 3, &anchor_a);
+    store.add(0xff000002, 58, &anchor_a);
 
     const auto ids = store.ids();
     CHECK_EQ(ids.size(), 3u);
@@ -120,7 +120,7 @@ TEST_CASE(form_store_handles_many_entries_and_mixed_removal)
     FormStore store;
     std::vector<FormHandle> handles;
     for (std::uint32_t i = 0; i < 2000; ++i)
-        handles.push_back(store.add(make_form_id(static_cast<std::uint8_t>(i % 3), i), &anchor_a));
+        handles.push_back(store.add(make_form_id(static_cast<std::uint8_t>(i % 3), i), static_cast<std::uint8_t>(6), &anchor_a));
     CHECK_EQ(store.size(), 2000u);
 
     std::size_t removed = 0;
@@ -139,4 +139,21 @@ TEST_CASE(form_store_handles_many_entries_and_mixed_removal)
         else
             CHECK_EQ(store.get(handles[i]), static_cast<void*>(&anchor_a));
     }
+}
+
+TEST_CASE(form_store_carries_the_record_type)
+{
+    FormStore store;
+    const auto handle = store.add(0x00000010, 6, &anchor_a);
+    CHECK(store.type(handle).has_value());
+    CHECK_EQ(store.type(handle).value(), 6);
+
+    // A later plugin overriding the id replaces the type with its own, as the new form has its own type byte.
+    const auto replaced = store.add(0x00000010, 58, &anchor_b);
+    CHECK_EQ(replaced, handle);
+    CHECK_EQ(store.type(handle).value(), 58);
+
+    CHECK_EQ(store.type(kInvalidHandle).has_value(), false);
+    CHECK(store.remove(handle));
+    CHECK_EQ(store.type(handle).has_value(), false);
 }
