@@ -125,9 +125,9 @@ TEST_CASE(decode_ammo_defaults_optional_fields_and_ignores_component_payloads)
     CHECK(fields.effects.empty());
 }
 
-TEST_CASE(decode_ammo_rejects_short_wire_blocks_and_form_ids)
+TEST_CASE(decode_ammo_rejects_short_obnd_and_form_ids)
 {
-    for (const auto* tag : {"OBND", "SCRI", "YNAM", "ZNAM", "DATA", "DAT2", "RLIC"})
+    for (const auto* tag : {"OBND", "SCRI", "YNAM", "ZNAM", "RLIC"})
     {
         std::vector<std::uint8_t> payload;
         put_tag(payload, tag, {});
@@ -156,13 +156,34 @@ TEST_CASE(ammo_constructs_through_factory_without_pointer_casting_form_ids)
     form->~FormBase();
 }
 
-TEST_CASE(ammo_factory_rejects_a_truncated_DAT2_record)
+TEST_CASE(ammo_fixed_chunks_match_retail_zero_fill_and_truncation)
 {
-    register_ammo_form();
     std::vector<std::uint8_t> payload;
-    put_tag(payload, "DAT2", std::vector<std::uint8_t>(19, 0));
-    alignas(FormBase) unsigned char memory[1024] = {};
-    const char* error = nullptr;
-    CHECK(construct_form(TESAmmo::kFormType, memory, payload.data(), payload.size(), &error) == nullptr);
-    CHECK(error != nullptr);
+    put_tag(payload, "DATA", ammo_data(12.5f, 0x5a));
+    auto shortData = decode_ammo(payload.data(), payload.size());
+    CHECK(shortData.error.empty());
+    CHECK_EQ(shortData.speed, 12.5f);
+    CHECK_EQ(shortData.flags, 0x5au);
+
+    payload.clear();
+    auto projectile = projectile_data(1, 0x03001234, 1000.0f, 0x04005678, 2.0f);
+    projectile.resize(12); // Retail FalloutNV.esm uses 12-byte DAT2 chunks.
+    put_tag(payload, "DAT2", projectile); // The remaining fields start at zero.
+    auto shortProjectile = decode_ammo(payload.data(), payload.size());
+    CHECK(shortProjectile.error.empty());
+    CHECK_EQ(shortProjectile.projectile, 0x03001234u);
+    CHECK_EQ(shortProjectile.projectileSpeed, 1000.0f);
+    CHECK_EQ(shortProjectile.shellCasing, 0u);
+    CHECK_EQ(shortProjectile.damageMultiplier, 0.0f);
+
+    payload.clear();
+    put_tag(payload, "DAT2", std::vector<std::uint8_t>(26, 0x7f));
+    auto longProjectile = decode_ammo(payload.data(), payload.size());
+    CHECK(longProjectile.error.empty());
+    CHECK_EQ(longProjectile.projectileFlags, 0x7fu);
+    CHECK_EQ(longProjectile.shellCasing, 0x7f7f7f7fu);
+    std::uint32_t expectedDamageBits = 0x007f7f7fu; // GetChunkData copies N-1 bytes and zeroes the final byte.
+    float expectedDamage = 0.0f;
+    std::memcpy(&expectedDamage, &expectedDamageBits, sizeof(expectedDamage));
+    CHECK_EQ(longProjectile.damageMultiplier, expectedDamage);
 }

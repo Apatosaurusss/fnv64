@@ -226,6 +226,14 @@ instead of guessing fields or carrying the x86 0x30-byte layout. Ammo effect res
 the lookup boundary only; the engine's load-time master remap, warning behavior, effect ordering for calculations, and
 `ApplyAmmoEffects` remain open.
 
+Retail coverage exposed a wire-size rule that a strict structure-size check would get wrong: FalloutNV.esm has AMMO
+`DATA` chunks of 13 bytes and `DAT2` chunks of 12 bytes. `TESAmmo::Load` requests 8 and 20 bytes respectively from
+`TESFile::GetChunkData`; that function copies a shorter chunk into the constructor-zeroed destination, and for a longer
+chunk copies `N-1` bytes then writes zero to byte `N-1`. The x64 decoder now mirrors this bounded behavior and decodes
+the resulting fixed-width fields, without reading neighboring subrecords. `--check-ported-forms` constructs all
+12,766 supported records in the retail FalloutNV.esm with zero rejections. This covers decoding/factory construction,
+not semantic parity for the dropped components or load-order overrides.
+
 ## EYES: flag byte and inherited name/texture components
 
 `TESEyes::Load` (`0x005fc220`) and its constructor (`0x005fc050`) are in the single retail `/Od` recipe unit

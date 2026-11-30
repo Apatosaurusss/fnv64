@@ -1,4 +1,5 @@
 #include <algorithm>
+#include <array>
 #include <charconv>
 #include <cstdint>
 #include <cstdlib>
@@ -906,6 +907,81 @@ int main(int argc, char** argv)
         return destroyed == loaded && registry.arena().live_bytes() == 0 ? 0 : 1;
     }
 
+    if (argc == 3 && command == "--check-ported-forms")
+    {
+        register_builtin_forms();
+        const auto index = index_plugin(argv[2]);
+        if (!index.error.empty())
+        {
+            std::cerr << index.error << '\n';
+            return 1;
+        }
+
+        std::array<std::size_t, form_type::kCount> decoded{};
+        std::array<std::size_t, form_type::kCount> rejected{};
+        std::size_t supportedRecords = 0;
+        std::size_t failures = 0;
+        std::string firstError;
+        std::vector<std::string> rejectedRecords;
+        for (const auto& record : index.records)
+        {
+            const auto type = form_type::from_signature(
+                static_cast<std::uint8_t>(record.type[0]) |
+                (static_cast<std::uint32_t>(static_cast<std::uint8_t>(record.type[1])) << 8) |
+                (static_cast<std::uint32_t>(static_cast<std::uint8_t>(record.type[2])) << 16) |
+                (static_cast<std::uint32_t>(static_cast<std::uint8_t>(record.type[3])) << 24));
+            const auto size = port_form_size(type);
+            if (size == 0 || !form_constructor(type))
+                continue;
+
+            ++supportedRecords;
+            const auto payload = read_plugin_record(argv[2], record);
+            if (!payload.error.empty())
+            {
+                ++rejected[type];
+                ++failures;
+                if (firstError.empty())
+                    firstError = std::string(record.type.data(), record.type.size()) + ": " + payload.error;
+                std::ostringstream detail;
+                detail << std::string(record.type.data(), record.type.size()) << " 0x" << std::hex << record.formId;
+                rejectedRecords.push_back(detail.str());
+                continue;
+            }
+
+            std::vector<std::max_align_t> storage((size + sizeof(std::max_align_t) - 1) / sizeof(std::max_align_t));
+            const char* error = nullptr;
+            auto* form = construct_form(type, storage.data(), payload.bytes.data(), payload.bytes.size(), &error);
+            if (!form)
+            {
+                ++rejected[type];
+                ++failures;
+                if (firstError.empty())
+                    firstError = std::string(record.type.data(), record.type.size()) + ": " +
+                                 (error ? error : "constructor rejected record");
+                std::ostringstream detail;
+                detail << std::string(record.type.data(), record.type.size()) << " 0x" << std::hex << record.formId;
+                rejectedRecords.push_back(detail.str());
+                continue;
+            }
+            ++decoded[type];
+            form->~FormBase();
+        }
+
+        std::cout << "Supported retail records: " << supportedRecords << ", decoded: " << (supportedRecords - failures)
+                  << ", rejected: " << failures << '\n';
+        for (std::uint8_t type = 0; type < form_type::kCount; ++type)
+        {
+            if (decoded[type] || rejected[type])
+                std::cout << form_type::name(type) << ": " << decoded[type] << " decoded, " << rejected[type]
+                          << " rejected\n";
+        }
+        if (!firstError.empty())
+            std::cerr << "First rejection: " << firstError << '\n';
+        for (const auto& rejectedRecord : rejectedRecords)
+            std::cerr << "Rejected record: " << rejectedRecord << '\n';
+        return failures == 0 && supportedRecords != 0 ? 0 : 1;
+    }
+
     if (argc >= 3 && command == "--index-loaded-stats")
     {
         register_builtin_forms();
@@ -1558,6 +1634,7 @@ int main(int argc, char** argv)
                   << "       fnv64_x64 --index-loaded-forms <hex-form-id> <plugins-in-order...>\n"
                   << "       fnv64_x64 --index-stats <plugin.esm>\n"
                   << "       fnv64_x64 --index-forms <plugin.esm> <SIGNATURE>\n"
+                  << "       fnv64_x64 --check-ported-forms <plugin.esm>\n"
                   << "       fnv64_x64 --index-loaded-stats <plugins-in-order...>\n"
                   << "       fnv64_x64 --inspect-bsa <archive.bsa>\n"
                   << "       fnv64_x64 --list-bsa <archive.bsa>\n"

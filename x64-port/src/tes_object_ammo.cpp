@@ -1,5 +1,6 @@
 #include "tes_object_ammo.hpp"
 
+#include <array>
 #include <cstring>
 #include <new>
 #include <string_view>
@@ -51,6 +52,25 @@ bool require_size(AmmoFields& result, std::string_view tag, std::size_t actual, 
         return true;
     result.error = std::string("AMMO ") + std::string(tag) + " is shorter than " + std::to_string(required) + " bytes";
     return false;
+}
+
+template <std::size_t N>
+std::array<std::uint8_t, N> read_legacy_fixed_chunk(const std::uint8_t* data, std::size_t size) noexcept
+{
+    // TESFile::GetChunkData zeroes its destination in the owning form's ResetFormData. It copies all bytes when the
+    // chunk fits; an oversized chunk copies N-1 and writes a NUL at the last destination byte, with a warning.
+    std::array<std::uint8_t, N> result{};
+    if (size > N)
+    {
+        if constexpr (N > 1)
+            std::memcpy(result.data(), data, N - 1);
+        result[N - 1] = 0;
+    }
+    else if (size != 0)
+    {
+        std::memcpy(result.data(), data, size);
+    }
+    return result;
 }
 } // namespace
 
@@ -116,22 +136,22 @@ AmmoFields decode_ammo(const std::uint8_t* payload, std::size_t size)
         }
         else if (tag == "DATA")
         {
-            // AmmoCharacteristics is an 8-byte wire block, not a host-layout struct.
-            if (!require_size(result, tag, field.payloadSize, 8))
-                return result;
-            result.speed = read_f32(data);
-            result.flags = data[4];
+            // TESAmmo::Load passes 8 to GetChunkData. Retail semantics zero-fill short chunks and truncate long ones
+            // to 7 bytes plus a zero terminator; preserve that behavior without reading beyond the subrecord.
+            const auto wire = read_legacy_fixed_chunk<8>(data, field.payloadSize);
+            result.speed = read_f32(wire.data());
+            result.flags = wire[4];
         }
         else if (tag == "DAT2")
         {
-            // AmmoProjectileData: flags, 3 padding bytes, FormID, float, FormID, float (20 bytes total).
-            if (!require_size(result, tag, field.payloadSize, 20))
-                return result;
-            result.projectileFlags = data[0];
-            result.projectile = read_u32(data + 4);
-            result.projectileSpeed = read_f32(data + 8);
-            result.shellCasing = read_u32(data + 12);
-            result.damageMultiplier = read_f32(data + 16);
+            // TESAmmo::Load likewise reads 20 bytes into a zeroed AmmoProjectileData; honor its short/oversized chunk
+            // behavior while decoding the fixed-width file IDs and floats explicitly.
+            const auto wire = read_legacy_fixed_chunk<20>(data, field.payloadSize);
+            result.projectileFlags = wire[0];
+            result.projectile = read_u32(wire.data() + 4);
+            result.projectileSpeed = read_f32(wire.data() + 8);
+            result.shellCasing = read_u32(wire.data() + 12);
+            result.damageMultiplier = read_f32(wire.data() + 16);
         }
         else if (tag == "ONAM")
             result.description = read_c_string(data, field.payloadSize);
