@@ -34,6 +34,8 @@ Use `fnv64_x64.exe --inspect-nif-entry <archive.bsa> <entry-path> [decimal-node-
 
 Use `--inspect-nif-entry <archive.bsa> <animation.kf> --tracks [target-mesh.nif]` to show sequence timing, interpolator types, and target names. Give a mesh or skeleton entry from the same archive to match an external KF by exact name. Omit the mesh to inspect animation embedded in a NIF.
 
+Use `--inspect-nif-entry <archive.bsa> <animation.kf> --sample-spline <block> <time>` to evaluate a compressed transform interpolator at a time in seconds. The command prints the available translation, quaternion, and scale channels.
+
 Use `fnv64_x64.exe --inspect-plugin <plugin>` to read TES4 metadata and `fnv64_x64.exe --index-plugin <plugin> [hex-form-id]` to count records and groups or locate records by file-local FormID. The index reports stored payload sizes and offsets. FormIDs retain the plugin's own master numbering.
 
 Use `fnv64_x64.exe --read-plugin-record <plugin> <hex-form-id>` to report the decoded length and list subrecord tags, sizes, and offsets. The command handles compressed records in memory.
