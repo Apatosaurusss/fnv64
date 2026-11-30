@@ -33,6 +33,7 @@
 #include "tes_object_weap.hpp"
 #include "tes_perk.hpp"
 #include "tes_quest.hpp"
+#include "tes_race.hpp"
 #include "tes_recipe.hpp"
 #include "tes_region.hpp"
 #include "tes_script_form.hpp"
@@ -277,6 +278,7 @@ void register_builtin_forms()
     register_npc_form();
     register_perk_form();
     register_quest_form();
+    register_race_form();
     register_recipe_form();
     register_proj_form();
     register_region_form();

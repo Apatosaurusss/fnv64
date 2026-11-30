@@ -72,6 +72,7 @@ target_sources(fnv64_core PRIVATE
     src/tes_object_weap.cpp
     src/tes_perk.cpp
     src/tes_quest.cpp
+    src/tes_race.cpp
     src/tes_recipe.cpp
     src/tes_region.cpp
     src/tes_script_form.cpp
@@ -144,6 +145,7 @@ if(FNV64_BUILD_TESTS)
         tests/test_tes_object_weap.cpp
         tests/test_tes_perk.cpp
         tests/test_tes_quest.cpp
+        tests/test_tes_race.cpp
         tests/test_tes_recipe.cpp
         tests/test_tes_script_form.cpp
         tests/test_tes_sound.cpp
