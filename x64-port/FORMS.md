@@ -275,6 +275,33 @@ matches `TESClass::SaveGame`/`LoadGame`: change-mask bit 1 (`2u`) gates four sig
 encoded little-endian after the base form payload. The decoder leaves both cursor and object unchanged on short input.
 This covers only the CLAS-specific appended bytes; it does not claim complete save-game compatibility.
 
+## WEAP: loader and data ownership map (not ported)
+
+The canonical retail implementation is `src/fallout_shared/tesobjectweap.cpp` (72 functions). Its `LoadForm` at
+`0x0051f630` is the `TESObjectWEAP::Load` vtable entry (slot 8); it checks form type 40, loads the record header, then
+dispatches subrecords. The same unit contains the constructor (`0x0051d770`), `InitItem`, `ResetFormData`, `ClearData`,
+and the WEAP `LoadGame`/`SaveGame` methods. These lifecycle and save functions belong to the future port along with
+the record decoder; gameplay methods such as projectile selection and firing should be ported with their consumers,
+not treated as record parsing.
+
+Do not merge similarly named source files by filename. `tesobjectweap_h_unit.cpp` is an `/Od` header-unit bucket with
+only `SetMeleeBlockSound` (`0x00521690`) and `GetWeightForForm` (`0x004be380`), separate from the 72-function loader
+unit. `tesobjectweap_o2_variant.cpp` is an `/O2` flag-variant bucket containing a low-confidence adjustor-thunk guess
+at `0x00525c00` plus `NiMatrix3::ToEulerAnglesZXY` from Gamebryo (`0x00a59400`); it is not an alternate WEAP loader
+or a second class definition. Preserve these provenance distinctions while choosing each function's actual owner.
+
+The reference `include/TESObjectWEAP.h` class is `0x388` bytes in x86 and has extensive multiple inheritance. Its
+pointer-bearing data includes the projectile, critical/VATS spells, sounds, impact data, mod forms, and first-person
+static objects. On disk, these references are 32-bit FormIDs; keep those fixed-width IDs in the record model and
+resolve them through the x64 registry. Runtime object links must be native pointers/handles, never fields copied from
+the x86 offsets. `WeaponProperties`, `WeaponCriticalData`, and `WeaponVATSData` are wire-adjacent typed payloads, not
+safe-to-reuse x86 class layouts: the loader calls endian helpers and applies record-version-specific migration to
+`DNAM` (form versions below 12, below 14, and current), then reads `CRDT`, `VATS`, and the texture-swap `MODS` data.
+Keep their serialized widths and version transformations explicit when implementing a native model. The 0x388 class
+size and member offsets are reference evidence only; none should be asserted in the x64 representation.
+
+This is a source/data ownership map only. WEAP construction, runtime behavior, and its save payload are not yet ported.
+
 ## VTYP: one-byte voice type data
 
 `BGSVoiceType::Load` (`0x005f01a0`) is in the sole retail `/Od` recipe unit `src/fallout_shared/bgsvoicetype.cpp`.
