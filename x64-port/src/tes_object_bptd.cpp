@@ -115,9 +115,9 @@ BptdFields decode_bptd(const std::uint8_t* payload, std::size_t size)
             part.damageMultiplier = read_f32(data);           // +0x00
             part.flags = data[4];                             // +0x04
             part.partType = data[5];                          // +0x05
-            part.healthPercent = data[6];                     // +0x06
+            part.healthPercent = data[8];                     // +0x08; +0x06 is part ID
             part.actorValue = read_s8(data + 7);              // +0x07
-            part.explosionChance = data[9];                   // +0x09; +0x08 is to-hit chance
+            part.explosionChance = read_f32(data + 20);       // +0x14; +0x09 is to-hit chance
             part.debrisScale = read_f32(data + 24);           // +0x18
             partOpen = false;
         }

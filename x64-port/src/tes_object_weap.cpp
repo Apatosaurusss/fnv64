@@ -158,10 +158,9 @@ WeapFields decode_weap(const std::uint8_t* payload, std::size_t size)
         }
         else if (tag == "DNAM")
         {
-            // WeaponProperties' 0xcc-byte wire block. The shared decoder owns the current-version copy, the defaults
-            // and the invalid-type clear; a truncated fixed-width block is malformed here.
-            if (!require_size(result, tag, field.payloadSize, WeaponDnam::kWireSize))
-                return result;
+            // TESObjectWEAP::Load memsets a local WeaponProperties, seeds the two semi-automatic fire delays (0.1 and
+            // 0.5) and only then copies the chunk, so a short chunk keeps those defaults beyond its last byte. Pass the
+            // real chunk size: the decoder seeds, copies min(size, 0xcc) and leaves the rest zero.
             const auto decoded = decode_weapon_dnam(data, field.payloadSize, kPortFormVersion);
             if (!decoded.error.empty())
             {
@@ -184,8 +183,7 @@ WeapFields decode_weap(const std::uint8_t* payload, std::size_t size)
         }
         else if (tag == "VATS")
         {
-            if (!require_size(result, tag, field.payloadSize, WeaponVatsBlock::kWireSize))
-                return result;
+            // copy_fixed_chunk already zero-fills and truncates; the fixed-width guard was the only blocker.
             const auto decoded = decode_weapon_vats(data, field.payloadSize);
             if (!decoded.error.empty())
             {

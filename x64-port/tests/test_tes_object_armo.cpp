@@ -87,7 +87,8 @@ std::vector<std::uint8_t> data_current(std::int32_t value, std::uint32_t health,
     return data;
 }
 
-// Legacy 14-byte DATA: uint16 rating, int32 value, uint32 health, float weight.
+// Legacy 14-byte DATA chunk. Only its first uint16 (the old armor rating) is read; the remaining bytes are the old
+// layout's value/health/weight and the reference ignores them.
 std::vector<std::uint8_t> data_legacy(std::uint16_t rating, std::int32_t value, std::uint32_t health, float weight)
 {
     std::vector<std::uint8_t> data;
@@ -197,9 +198,11 @@ TEST_CASE(decode_armo_reads_current_and_legacy_data)
         const auto fields = decode_armo(payload.data(), payload.size());
         CHECK(fields.error.empty());
         CHECK_EQ(fields.armorRating, 725u);
-        CHECK_EQ(fields.value, 15);
-        CHECK_EQ(fields.health, 200u);
-        CHECK_EQ(fields.weight, 5.5f);
+        // TESObjectARMOOldData is only the 2-byte rating; the memcpy copies just that word and clears cFlags.
+        CHECK_EQ(fields.value, 0);
+        CHECK_EQ(fields.health, 0u);
+        CHECK_EQ(fields.weight, 0.0f);
+        CHECK_EQ(fields.armorFlags, 0u);
     }
     {
         // DNAM follows DATA and therefore replaces the legacy rating, as the reference chunk loop does.
@@ -209,6 +212,9 @@ TEST_CASE(decode_armo_reads_current_and_legacy_data)
         const auto fields = decode_armo(payload.data(), payload.size());
         CHECK(fields.error.empty());
         CHECK_EQ(fields.armorRating, 900u);
+        CHECK_EQ(fields.value, 0);
+        CHECK_EQ(fields.health, 0u);
+        CHECK_EQ(fields.weight, 0.0f);
         CHECK_EQ(fields.damageThreshold, 4.0f);
         CHECK_EQ(fields.armorFlags, 0x01u);
         CHECK_EQ(fields.armorSubtype, 3u);
@@ -270,7 +276,6 @@ TEST_CASE(decode_armo_rejects_short_fixed_size_chunks)
     const Case cases[] = {
         {"OBND", std::vector<std::uint8_t>(8, 0)},
         {"DATA", std::vector<std::uint8_t>(8, 0)},
-        {"DNAM", std::vector<std::uint8_t>(8, 0)},
         {"BMDT", std::vector<std::uint8_t>{0x01, 0x00}},
         {"SCRI", std::vector<std::uint8_t>{0x01, 0x00}},
         {"EAMT", std::vector<std::uint8_t>{0x01}},

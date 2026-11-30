@@ -378,9 +378,7 @@ TEST_CASE(decode_weap_rejects_short_fixed_size_chunks)
         {"SCRI", std::vector<std::uint8_t>{0x01, 0x00}},
         {"NAM0", std::vector<std::uint8_t>{0x01, 0x00}},
         {"DATA", std::vector<std::uint8_t>(14, 0)},
-        {"DNAM", std::vector<std::uint8_t>(WeaponDnam::kWireSize - 1, 0)},
         {"CRDT", std::vector<std::uint8_t>(WeaponCriticalBlock::kWireSize - 1, 0)},
-        {"VATS", std::vector<std::uint8_t>(WeaponVatsBlock::kWireSize - 1, 0)},
         {"EFSD", std::vector<std::uint8_t>{0x01, 0x00}},
         {"INAM", std::vector<std::uint8_t>{0x01, 0x00}},
         {"SNAM", std::vector<std::uint8_t>{0x01, 0x00}},
@@ -406,6 +404,24 @@ TEST_CASE(decode_weap_rejects_short_fixed_size_chunks)
     CHECK(fields.error.empty());
     CHECK_EQ(fields.value, 1);
     CHECK_EQ(fields.clipRounds, 5u);
+}
+
+TEST_CASE(decode_weap_zero_fills_a_short_dnam)
+{
+    // TESFile::GetChunkData zero-fills the 0xcc-byte destination and copies min(size, 0xcc); the leading bytes decode
+    // normally and the zero tail is then run through the current-version defaults.
+    std::vector<std::uint8_t> payload;
+    put_tag(payload, "DNAM", std::vector<std::uint8_t>{0x02, 0x00, 0x00, 0x00});
+
+    const auto fields = decode_weap(payload.data(), payload.size());
+    CHECK(fields.error.empty());
+    CHECK_EQ(fields.dnam.weapon_type(), 2u);
+    CHECK_EQ(fields.dnam.projectile_id(), 0u);
+    CHECK_EQ(fields.dnam.projectile_count(), 0u);
+    CHECK_EQ(fields.dnam.grip_animation(), 255u);
+    CHECK_EQ(fields.dnam.limb_damage_multiplier(), 1.0f);
+    CHECK_EQ(fields.dnam.minimum_fire_delay(), 0.1f);
+    CHECK_EQ(fields.dnam.maximum_fire_delay(), 0.5f);
 }
 
 TEST_CASE(decode_weap_ignores_model_auxiliaries_and_unknown_tags)

@@ -127,15 +127,15 @@ TEST_CASE(decode_idle_defaults_when_optional_tags_are_missing)
     CHECK_EQ(form.parent_idle(), 0u);
 }
 
-TEST_CASE(decode_idle_rejects_short_fixed_size_chunks)
+TEST_CASE(decode_idle_rejects_short_obnd_and_anam)
 {
-    // OBND reads 12 bytes, DATA and ANAM 8 each; one byte less is a malformed record.
+    // OBND reads 12 bytes and ANAM 8; one byte less is a malformed record.
     struct ShortChunk
     {
         const char* tag;
         std::size_t size;
     };
-    for (const auto& shorter : {ShortChunk{"OBND", 11}, ShortChunk{"DATA", 7}, ShortChunk{"ANAM", 4}})
+    for (const auto& shorter : {ShortChunk{"OBND", 11}, ShortChunk{"ANAM", 4}})
     {
         std::vector<std::uint8_t> payload;
         put_tag(payload, shorter.tag, std::vector<std::uint8_t>(shorter.size, 0));
@@ -144,6 +144,24 @@ TEST_CASE(decode_idle_rejects_short_fixed_size_chunks)
         CHECK(!fields.error.empty());
         CHECK(fields.error.find(shorter.tag) != std::string::npos);
     }
+}
+
+TEST_CASE(decode_idle_zero_fills_a_short_data_chunk)
+{
+    // TESFile::GetChunkData zero-fills the 8-byte destination and copies min(size, 8), so a four-byte DATA chunk
+    // keeps its leading bytes and leaves the tail zero.
+    std::vector<std::uint8_t> payload;
+    put_tag(payload, "DATA", std::vector<std::uint8_t>{0x07, 0x01, 0x02, 0x03});
+
+    const auto fields = decode_idle(payload.data(), payload.size());
+    CHECK(fields.error.empty());
+    CHECK_EQ(fields.data.animationGroupSection, 7u);
+    CHECK_EQ(fields.data.loopingMin, 1u);
+    CHECK_EQ(fields.data.loopingMax, 2u);
+    CHECK_EQ(fields.data.unknown03, 3u);
+    CHECK_EQ(fields.data.replayDelay, 0u);
+    CHECK_EQ(fields.data.idleFlags, 0u);
+    CHECK_EQ(fields.data.unknown07, 0u);
 }
 
 TEST_CASE(idle_constructs_through_the_factory)
@@ -181,7 +199,7 @@ TEST_CASE(idle_factory_refuses_a_malformed_record)
     register_idle_form();
 
     std::vector<std::uint8_t> payload;
-    put_tag(payload, "DATA", std::vector<std::uint8_t>{1, 2, 3});
+    put_tag(payload, "ANAM", std::vector<std::uint8_t>(4, 0));
 
     alignas(FormBase) unsigned char memory[512] = {};
     const char* error = nullptr;

@@ -3,6 +3,7 @@
 #include "tes_climate.hpp"
 #include "tes_combat_style.hpp"
 #include "tes_constructible.hpp"
+#include "tes_default_objects.hpp"
 #include "tes_effect_shader.hpp"
 #include "tes_effect_setting.hpp"
 #include "tes_enchantment.hpp"
@@ -31,11 +32,14 @@
 #include "tes_object_scol.hpp"
 #include "tes_object_weap.hpp"
 #include "tes_perk.hpp"
+#include "tes_quest.hpp"
+#include "tes_recipe.hpp"
 #include "tes_region.hpp"
 #include "tes_script_form.hpp"
 #include "tes_sound.hpp"
 #include "tes_spell_item.hpp"
 #include "tes_texture_set.hpp"
+#include "tes_topic.hpp"
 #include "tes_water_form.hpp"
 #include "tes_weather.hpp"
 #include "tes_world_space.hpp"
@@ -251,6 +255,7 @@ void register_builtin_forms()
     register_combat_style_form();
     register_constructible_form();
     register_creature_form();
+    register_default_objects_form();
     register_effect_shader_form();
     register_effect_form();
     register_enchantment_form();
@@ -271,6 +276,8 @@ void register_builtin_forms()
     register_note_form();
     register_npc_form();
     register_perk_form();
+    register_quest_form();
+    register_recipe_form();
     register_proj_form();
     register_region_form();
     register_scol_form();
@@ -278,6 +285,7 @@ void register_builtin_forms()
     register_sound_form();
     register_spell_form();
     register_texture_set_form();
+    register_topic_form();
     register_water_form();
     register_weap_form();
     register_weather_form();

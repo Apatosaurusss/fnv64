@@ -90,15 +90,11 @@ IdleFields decode_idle(const std::uint8_t* payload, std::size_t size)
         }
         else if (tag == "DATA")
         {
-            if (!require_size(result, "DATA", field.payloadSize, 8))
-                return result;
-            result.data.animationGroupSection = data[0];
-            result.data.loopingMin = data[1];
-            result.data.loopingMax = data[2];
-            result.data.unknown03 = data[3];
-            result.data.replayDelay = read_u16(data + 4);
-            result.data.idleFlags = data[6];
-            result.data.unknown07 = data[7];
+            // GetChunkData(&Data, 8) copies min(chunk, 8) into the member the constructor already defaults
+            // (animationGroupSection = 7), so an empty chunk keeps 7 rather than zeroing it.
+            IdleAnimationData block{};
+            std::memcpy(&block, data, field.payloadSize < sizeof(block) ? field.payloadSize : sizeof(block));
+            result.data = block;
         }
         else if (tag == "ANAM")
         {

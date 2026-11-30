@@ -1,5 +1,6 @@
 #include "tes_image_space.hpp"
 
+#include <array>
 #include <cstring>
 #include <new>
 #include <string_view>
@@ -112,14 +113,27 @@ ImageSpaceFields decode_image_space(const std::uint8_t* payload, std::size_t siz
         }
         else if (tag == "DNAM")
         {
-            // Load loads the block whole (GetChunkData(&Data, sizeof(Data))); a short block cannot fill it. The
-            // reference's legacy <0x98 expansion is deliberately not reproduced, see the header.
-            if (field.payloadSize < ImgsData::kSize)
+            // Load copies min(chunk, 0x98) into a zeroed local, then for a short (legacy) chunk expands it:
+            // first 0x38 bytes stay, the next dword becomes 1.0f, and the source tail from +0x38 shifts to +0x3C.
+            std::array<std::uint8_t, ImgsData::kSize> block{};
+            const std::size_t copied = field.payloadSize < block.size() ? field.payloadSize : block.size();
+            if (copied >= block.size())
             {
-                result.error = "IMGS DNAM is shorter than 152 bytes";
-                return result;
+                std::memcpy(block.data(), data, block.size());
             }
-            result.data = decode_data(data);
+            else
+            {
+                const std::size_t head = copied < 0x38 ? copied : 0x38;
+                std::memcpy(block.data(), data, head);
+                const float one = 1.0f;
+                std::memcpy(block.data() + 0x38, &one, sizeof(one));
+                if (copied > 0x38)
+                {
+                    const std::size_t tail = copied - 0x38 < 0x5C ? copied - 0x38 : 0x5C;
+                    std::memcpy(block.data() + 0x3C, data + 0x38, tail);
+                }
+            }
+            result.data = decode_data(block.data());
             // Bytes past 0x98 are not part of the struct; Load copies sizeof(data) and ignores the rest.
         }
         // OBND belongs to TESForm::readOBNDSubRecord and has no TESImageSpace member; everything else is ignored,

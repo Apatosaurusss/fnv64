@@ -121,15 +121,21 @@ TEST_CASE(decode_lgtm_defaults_follow_reset_form_data)
     CHECK_EQ(fresh.data().fogPower, 0.0f);
 }
 
-TEST_CASE(decode_lgtm_rejects_short_data)
+TEST_CASE(decode_lgtm_zero_fills_short_data)
 {
-    // One byte short of the 44-byte InteriorData block.
+    // One byte short of the 44-byte InteriorData block: GetChunkData zero-fills the destination, so only the
+    // bytes actually present decode and the rest stay zero.
     std::vector<std::uint8_t> payload;
-    put_tag(payload, "DATA", std::vector<std::uint8_t>(43, 0x11));
+    put_tag(payload, "DATA", std::vector<std::uint8_t>(8, 0x11));
 
     const auto fields = decode_lgtm(payload.data(), payload.size());
-    CHECK(!fields.error.empty());
-    CHECK(fields.error.find("DATA") != std::string::npos);
+    CHECK(fields.error.empty());
+    CHECK_EQ(fields.data.ambientColor, 0x11111111u);
+    CHECK_EQ(fields.data.directionalColor, 0x11111111u);
+    CHECK_EQ(fields.data.fogColor, 0u);
+    CHECK_EQ(fields.data.fogNear, 0.0f);
+    CHECK_EQ(fields.data.fogPower, 0.0f);
+    CHECK_EQ(fields.data.trailingValue, 0u);
 }
 
 TEST_CASE(decode_lgtm_ignores_unknown_tags_and_reads_past_them)
@@ -200,12 +206,11 @@ TEST_CASE(lgtm_constructs_through_the_factory)
 TEST_CASE(lgtm_factory_refuses_a_malformed_record)
 {
     register_lgtm_form();
-    std::vector<std::uint8_t> payload;
-    put_tag(payload, "DATA", std::vector<std::uint8_t>(20, 0));
-
-    alignas(FormBase) unsigned char memory[512] = {};
+    // A declared chunk whose payload is missing is a malformed subrecord walk, not a default.
+    const std::uint8_t truncated[] = {'D', 'A', 'T', 'A', 0x2c, 0x00, 0x01};
     const char* error = nullptr;
-    CHECK(construct_form(101, memory, payload.data(), payload.size(), &error) == nullptr);
+    alignas(FormBase) unsigned char memory[512] = {};
+    CHECK(construct_form(101, memory, truncated, sizeof truncated, &error) == nullptr);
     CHECK(error != nullptr);
     CHECK(!std::string(error).empty());
 }

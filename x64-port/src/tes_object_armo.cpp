@@ -152,13 +152,12 @@ ArmoFields decode_armo(const std::uint8_t* payload, std::size_t size)
         {
             // Current records: TESForm::LoadData (0x004861f0) fills value, health and weight from a 12-byte block.
             // The reference's legacy branch triggers when chunkSize - GetDataSizeAdjustment() == 2 (14 bytes) and
-            // keeps the extra word as ArmorData::m_usArmorRating; that is the older rating/value/health/weight layout.
+            // reads a TESObjectARMOOldData, which is only the 2-byte rating; the memcpy copies just that word and
+            // data.cFlags is cleared. The current-layout members keep whatever earlier chunks supplied.
             if (field.payloadSize == 14)
             {
                 result.armorRating = read_u16(data);
-                result.value = read_s32(data + 2);
-                result.health = read_u32(data + 6);
-                result.weight = read_f32(data + 10);
+                result.armorFlags = 0;
             }
             else
             {
@@ -172,14 +171,14 @@ ArmoFields decode_armo(const std::uint8_t* payload, std::size_t size)
         else if (tag == "DNAM")
         {
             // ArmorData: uint16 rating, uint16 unused, float damage threshold, uint8 flags, uint8 subtype, 2 pad.
-            // GetModulatesVoice (0x004bfd80) reads flags bit 0. The reference's GetChunkData zero-fills, but a
-            // truncated fixed-width block is treated as malformed here.
-            if (!require_size(result, tag, field.payloadSize, 12))
-                return result;
-            result.armorRating = read_u16(data);
-            result.damageThreshold = read_f32(data + 4);
-            result.armorFlags = data[8];
-            result.armorSubtype = data[9];
+            // GetModulatesVoice (0x004bfd80) reads flags bit 0. Retail records carry a 4-byte DNAM, which the
+            // reference's zero-filled GetChunkData turns into the rating word only.
+            std::uint8_t block[12] = {};
+            std::memcpy(block, data, field.payloadSize < sizeof(block) ? field.payloadSize : sizeof(block));
+            result.armorRating = read_u16(block);
+            result.damageThreshold = read_f32(block + 4);
+            result.armorFlags = block[8];
+            result.armorSubtype = block[9];
         }
         else if (tag == "BIPL")
         {

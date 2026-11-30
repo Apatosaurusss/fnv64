@@ -29,14 +29,14 @@
 //   +0x04 flags               uint8   (0x01 severable, 0x02 IK data, 0x04 IK biped, 0x08 explodable,
 //                                     0x10 IK head, 0x20 headtracking, 0x40 to-hit chance absolute)
 //   +0x05 part type           uint8   (0 torso, 1-2 heads, 3-6 arms, 7-12 legs, 13 brain, 14 weapon)
-//   +0x06 health percent      uint8
+//   +0x06 part ID             uint8   (not retained)
 //   +0x07 actor value         int8    (-1 = none)
-//   +0x08 to hit chance       uint8   (not retained)
-//   +0x09 explosion chance    uint8   (percent)
-//   +0x0a debris count        uint16  (not retained)
+//   +0x08 health percent      uint8
+//   +0x09 to hit chance       uint8   (not retained)
+//   +0x0a limb replacement    uint8   (not retained)
 //   +0x0c explodable debris   FormId  (not retained)
 //   +0x10 explodable explosion FormId (not retained)
-//   +0x14 tracking max angle  float32 (not retained)
+//   +0x14 explosion chance    float32
 //   +0x18 debris scale        float32
 //   +0x1c sev. debris count   int32   (not retained)
 //   +0x20 sev. debris         FormId  (not retained)
@@ -57,10 +57,10 @@ struct BodyPartFields
     std::string partName;                    // BPTN
     std::uint8_t flags = 0;                  // BPND +0x04
     std::uint8_t partType = 0;               // BPND +0x05
-    std::uint8_t healthPercent = 100;        // BPND +0x06
+    std::uint8_t healthPercent = 100;        // BPND +0x08
     std::int8_t actorValue = -1;             // BPND +0x07
     float damageMultiplier = 1.0f;           // BPND +0x00
-    std::uint8_t explosionChance = 0;        // BPND +0x09
+    float explosionChance = 0.0f;            // BPND +0x14
     float debrisScale = 1.0f;                // BPND +0x18
 };
 

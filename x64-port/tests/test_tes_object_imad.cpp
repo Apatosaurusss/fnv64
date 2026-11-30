@@ -218,16 +218,22 @@ TEST_CASE(decode_imad_keeps_the_reset_defaults_without_dnam)
     CHECK_EQ(fields.outroSound, 0u);
 }
 
-TEST_CASE(decode_imad_rejects_short_fixed_size_payloads)
+TEST_CASE(decode_imad_zero_fills_a_short_dnam_and_rejects_a_short_form_id)
 {
-    // DNAM is loaded as one 0xf4-byte struct; one byte less must not silently default.
+    // DNAM is loaded as one 0xf4-byte struct; GetChunkData zero-fills it, so a short chunk decodes its leading
+    // bytes and leaves the rest zero.
     std::vector<std::uint8_t> shortData;
     put_tag(shortData, "EDID", text("ShortData"));
-    put_tag(shortData, "DNAM", std::vector<std::uint8_t>(ImadData::kSize - 1, 0));
+    put_tag(shortData, "DNAM", std::vector<std::uint8_t>(8, 0));
 
     auto fields = decode_imad(shortData.data(), shortData.size());
-    CHECK(!fields.error.empty());
-    CHECK(fields.error.find("DNAM") != std::string::npos);
+    CHECK(fields.error.empty());
+    CHECK_EQ(fields.hasData, true);
+    CHECK_EQ(fields.data.flags, 0u);
+    CHECK_EQ(fields.data.duration, 0.0f);
+    CHECK_EQ(fields.data.tintColorKeys, 0u);
+    CHECK_EQ(fields.data.radialBlurCenterX, 0.0f);
+    CHECK_EQ(fields.data.motionBlurStrengthKeys, 0u);
 
     // The two sound links are FormIDs, so a two-byte chunk is malformed.
     std::vector<std::uint8_t> shortSound;
@@ -281,12 +287,11 @@ TEST_CASE(imad_constructs_through_the_factory)
 TEST_CASE(imad_factory_refuses_a_malformed_record)
 {
     register_imad_form();
-    std::vector<std::uint8_t> payload;
-    put_tag(payload, "DNAM", std::vector<std::uint8_t>(4, 0));
-
-    alignas(FormBase) unsigned char memory[1024] = {};
+    // A declared chunk whose payload is missing is a malformed subrecord walk, not a default.
+    const std::uint8_t truncated[] = {'D', 'N', 'A', 'M', 0xf4, 0x00, 0x01};
     const char* error = nullptr;
-    CHECK(construct_form(84, memory, payload.data(), payload.size(), &error) == nullptr);
+    alignas(FormBase) unsigned char memory[1024] = {};
+    CHECK(construct_form(84, memory, truncated, sizeof truncated, &error) == nullptr);
     CHECK(error != nullptr);
     CHECK(!std::string(error).empty());
 }

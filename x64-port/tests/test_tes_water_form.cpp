@@ -286,30 +286,42 @@ TEST_CASE(decode_water_defaults_match_reset_form_data)
     CHECK(approx(form.opacity_ratio(), 0.75f));
 }
 
-TEST_CASE(decode_water_rejects_a_short_data)
+TEST_CASE(decode_water_zero_fills_a_short_data)
 {
+    // GetChunkData zero-fills the 196-byte block; a one-byte-short chunk decodes as zeros, then DATA's six trailing
+    // parameters are reset.
     std::vector<std::uint8_t> payload;
     put_tag(payload, "DATA", std::vector<std::uint8_t>(WaterData::kWireSize - 1, 0));
 
     const auto fields = decode_water(payload.data(), payload.size());
-    CHECK(!fields.error.empty());
-    CHECK(fields.error.find("DATA") != std::string::npos);
-    CHECK(fields.error.find("196") != std::string::npos);
+    CHECK(fields.error.empty());
+    CHECK_EQ(fields.data.unknown0, 0.0f);
+    CHECK_EQ(fields.data.sunPower, 0.0f);
+    CHECK_EQ(fields.data.shininess, 0.0f);
+    CHECK_EQ(fields.data.layer1UvScale, 100.0f);
+    CHECK_EQ(fields.data.layer2UvScale, 100.0f);
+    CHECK_EQ(fields.data.layer3UvScale, 100.0f);
+    CHECK_EQ(fields.data.layer1AmplitudeScale, 1.0f);
+    CHECK_EQ(fields.data.layer2AmplitudeScale, 0.5f);
+    CHECK_EQ(fields.data.layer3AmplitudeScale, 0.25f);
 
-    // The legacy 2-byte damage shape is not an FNV record and is treated as short too.
+    // The legacy 2-byte damage shape is zero-filled the same way rather than rejected.
     std::vector<std::uint8_t> legacy;
     put_tag(legacy, "DATA", std::vector<std::uint8_t>(2, 0));
     const auto legacyFields = decode_water(legacy.data(), legacy.size());
-    CHECK(!legacyFields.error.empty());
+    CHECK(legacyFields.error.empty());
+    CHECK_EQ(legacyFields.data.sunPower, 0.0f);
 }
 
-TEST_CASE(decode_water_rejects_short_dnam_and_gnam)
+TEST_CASE(decode_water_zero_fills_a_short_dnam_and_rejects_short_form_ids)
 {
     std::vector<std::uint8_t> payload;
     put_tag(payload, "DNAM", std::vector<std::uint8_t>(WaterData::kWireSize - 1, 0));
     const auto dnam = decode_water(payload.data(), payload.size());
-    CHECK(!dnam.error.empty());
-    CHECK(dnam.error.find("DNAM") != std::string::npos);
+    CHECK(dnam.error.empty());
+    CHECK_EQ(dnam.data.unknown0, 0.0f);
+    CHECK_EQ(dnam.data.shininess, 0.0f);
+    CHECK_EQ(dnam.data.layer1UvScale, 0.0f);
 
     std::vector<std::uint8_t> gnamPayload;
     put_tag(gnamPayload, "GNAM", std::vector<std::uint8_t>(11, 0));
@@ -397,7 +409,7 @@ TEST_CASE(water_factory_refuses_a_malformed_record)
 {
     register_water_form();
     std::vector<std::uint8_t> payload;
-    put_tag(payload, "DATA", std::vector<std::uint8_t>(20, 0));
+    put_tag(payload, "GNAM", std::vector<std::uint8_t>(11, 0));
 
     alignas(FormBase) unsigned char memory[1024] = {};
     const char* error = nullptr;

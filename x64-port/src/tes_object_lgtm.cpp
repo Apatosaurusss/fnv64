@@ -62,23 +62,22 @@ LgtmFields decode_lgtm(const std::uint8_t* payload, std::size_t size)
         else if (tag == "DATA")
         {
             // Load (0x005268a0) calls ReadTypedData(apFile, &Data, sizeof(Data)) with Data being the
-            // 0x2c-byte InteriorData; a shorter chunk cannot fill the fixed struct.
-            if (field.payloadSize < sizeof(LgtmData))
-            {
-                result.error = "LGTM DATA is shorter than 44 bytes";
-                return result;
-            }
-            result.data.ambientColor = read_u32(data + 0x00);
-            result.data.directionalColor = read_u32(data + 0x04);
-            result.data.fogColor = read_u32(data + 0x08);
-            result.data.fogNear = read_f32(data + 0x0c);
-            result.data.fogFar = read_f32(data + 0x10);
-            result.data.directionalRotationXY = read_u32(data + 0x14);
-            result.data.directionalRotationZ = read_u32(data + 0x18);
-            result.data.directionalFade = read_f32(data + 0x1c);
-            result.data.fogClipDistance = read_f32(data + 0x20);
-            result.data.fogPower = read_f32(data + 0x24);
-            result.data.trailingValue = read_u32(data + 0x28);
+            // 0x2c-byte InteriorData; GetChunkData zero-fills the destination and copies min(chunk, 44), so a short
+            // chunk decodes its leading bytes and leaves the rest zero.
+            std::uint8_t block[sizeof(LgtmData)] = {};
+            const std::size_t copied = field.payloadSize < sizeof(block) ? field.payloadSize : sizeof(block);
+            std::memcpy(block, data, copied);
+            result.data.ambientColor = read_u32(block + 0x00);
+            result.data.directionalColor = read_u32(block + 0x04);
+            result.data.fogColor = read_u32(block + 0x08);
+            result.data.fogNear = read_f32(block + 0x0c);
+            result.data.fogFar = read_f32(block + 0x10);
+            result.data.directionalRotationXY = read_u32(block + 0x14);
+            result.data.directionalRotationZ = read_u32(block + 0x18);
+            result.data.directionalFade = read_f32(block + 0x1c);
+            result.data.fogClipDistance = read_f32(block + 0x20);
+            result.data.fogPower = read_f32(block + 0x24);
+            result.data.trailingValue = read_u32(block + 0x28);
             // Bytes past 44 are not part of InteriorData and are ignored, as ReadTypedData copies at most 44.
         }
         // OBND belongs to TESForm::readOBNDSubRecord and has no BGSLightingTemplate member; everything else is

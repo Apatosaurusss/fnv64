@@ -95,17 +95,31 @@ TEST_CASE(impact_set_defaults_are_an_empty_table)
 
 TEST_CASE(decode_impact_set_zero_fills_a_short_data_chunk)
 {
-    // GetChunkData copies what exists and leaves the rest zero. A partial entry is therefore zero-filled, not rejected,
-    // and the table always has twelve slots.
-    for (const std::size_t size : {std::size_t{4}, std::size_t{7}, std::size_t{13}})
+    // GetChunkData copies what exists into a zeroed array, including a partial trailing dword, and the table always has
+    // twelve slots.
     {
         std::vector<std::uint8_t> payload;
-        put_tag(payload, "DATA", std::vector<std::uint8_t>(size, 0x11));
-
+        put_tag(payload, "DATA", std::vector<std::uint8_t>(4, 0x11));
         const auto fields = decode_impact_set(payload.data(), payload.size());
         CHECK(fields.error.empty());
         CHECK_EQ(fields.mappings.size(), 12u);
         CHECK_EQ(fields.mappings[0].impactData, 0x11111111u);
+        CHECK_EQ(fields.mappings[1].impactData, 0u);
+    }
+    {
+        std::vector<std::uint8_t> payload;
+        put_tag(payload, "DATA", std::vector<std::uint8_t>(7, 0x11));
+        const auto fields = decode_impact_set(payload.data(), payload.size());
+        CHECK(fields.error.empty());
+        CHECK_EQ(fields.mappings[0].impactData, 0x11111111u);
+        CHECK_EQ(fields.mappings[1].impactData, 0x00111111u);   // three bytes of the second dword
+    }
+    {
+        std::vector<std::uint8_t> payload;
+        put_tag(payload, "DATA", std::vector<std::uint8_t>(13, 0x11));
+        const auto fields = decode_impact_set(payload.data(), payload.size());
+        CHECK(fields.error.empty());
+        CHECK_EQ(fields.mappings[3].impactData, 0x00000011u);   // one byte of the fourth dword
     }
 }
 

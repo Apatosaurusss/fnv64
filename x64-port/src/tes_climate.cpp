@@ -1,5 +1,6 @@
 #include "tes_climate.hpp"
 
+#include <algorithm>
 #include <cstring>
 #include <new>
 #include <string_view>
@@ -122,6 +123,12 @@ ClimateFields decode_climate(const std::uint8_t* payload, std::size_t size)
                 weather.chanceVar = read_u32(entry + 8);
                 result.weathers.push_back(weather);
             }
+            // LoadWeatherListChunk ends with Sort(CompareSecondElement). That comparator returns -1 when the left
+            // chance is greater, so the list is ordered by decreasing chance; ties keep file order.
+            std::stable_sort(result.weathers.begin(), result.weathers.end(),
+                             [](const ClimateWeather& left, const ClimateWeather& right) {
+                                 return left.chance > right.chance;
+                             });
         }
         else if (tag == "FNAM")
         {

@@ -158,13 +158,17 @@ TEST_CASE(decode_ingr_rejects_a_short_efit)
     CHECK(!fields.error.empty());
 }
 
-TEST_CASE(decode_ingr_rejects_a_short_data_chunk)
+TEST_CASE(decode_ingr_zero_fills_a_short_data_chunk)
 {
+    // GetChunkData zero-fills the eight-byte value/weight block, so the three present bytes become the value and the
+    // weight stays zero.
     std::vector<std::uint8_t> payload;
     put_tag(payload, "DATA", std::vector<std::uint8_t>{1, 2, 3});
 
     const auto fields = decode_ingr(payload.data(), payload.size());
-    CHECK(!fields.error.empty());
+    CHECK(fields.error.empty());
+    CHECK_EQ(fields.value, 0x00030201);
+    CHECK_EQ(fields.weight, 0.0f);
 }
 
 TEST_CASE(ingr_constructs_through_the_factory)

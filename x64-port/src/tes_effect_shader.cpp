@@ -1,5 +1,6 @@
 #include "tes_effect_shader.hpp"
 
+#include <array>
 #include <cstring>
 #include <new>
 #include <string_view>
@@ -187,14 +188,11 @@ EffectShaderFields decode_effect_shader(const std::uint8_t* payload, std::size_t
         }
         else if (tag == "DATA")
         {
-            // Load passes sizeof(EffectShaderData) = 0x134 to ReadTypedData. The reference copies only min(chunk, size)
-            // and leaves the pre-initialized tail; the port rejects a short block, as the other fixed-block readers do.
-            if (field.payloadSize < EfshData::kSize)
-            {
-                result.error = "EFSH DATA is shorter than 308 bytes";
-                return result;
-            }
-            result.data = decode_data(data);
+            // Load passes sizeof(EffectShaderData) = 0x134 to ReadTypedData, which copies min(chunk, size) into the
+            // pre-initialized struct. Retail records carry a 224-byte DATA, so the tail zero-fills rather than fails.
+            std::array<std::uint8_t, EfshData::kSize> block{};
+            std::memcpy(block.data(), data, field.payloadSize < block.size() ? field.payloadSize : block.size());
+            result.data = decode_data(block.data());
             // Bytes past 0x134 are not part of the struct; Load copies sizeof(Data) and ignores the rest.
         }
         // OBND belongs to TESForm::readOBNDSubRecord and has no TESEffectShader member; everything else is ignored,

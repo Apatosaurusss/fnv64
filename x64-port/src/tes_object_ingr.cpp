@@ -121,15 +121,13 @@ IngrFields decode_ingr(const std::uint8_t* payload, std::size_t size)
         }
         else if (tag == "DATA")
         {
-            // MagicItemObject::Load copies GetDataSize() bytes into the value/weight pair; INGR has both components, so
-            // a chunk that cannot supply both is malformed rather than half a record.
-            if (field.payloadSize < 8)
-            {
-                result.error = "INGR DATA is shorter than 8 bytes";
-                return result;
-            }
-            result.value = read_s32(data);
-            result.weight = read_f32(data + 4);
+            // MagicItemObject::Load copies GetDataSize() bytes into the value/weight pair. GetChunkData zero-fills the
+            // destination and copies min(chunk, 8), so a short chunk keeps its leading bytes and leaves the rest zero.
+            std::uint8_t block[8] = {};
+            const std::size_t copied = field.payloadSize < sizeof(block) ? field.payloadSize : sizeof(block);
+            std::memcpy(block, data, copied);
+            result.value = read_s32(block);
+            result.weight = read_f32(block + 4);
         }
         else if (tag == "EFID")
         {

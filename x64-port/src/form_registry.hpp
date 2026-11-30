@@ -45,6 +45,10 @@ public:
     // The engine's deletion, in two parts. queue_delete is SetFormID(0), removal from the index and editor-ID map, and
     // the form goes on the deferred list; flush_deletions runs the deleting destructor and frees. destroy does both.
     bool queue_delete(FormHandle handle);
+
+// A plugin record's deletion flag (0x20) is not a removal: the form keeps its FormID, index slot and editor ID and
+// stays resolvable, exactly as TESDataHandler::ConstructObject leaves it. No queue, no destructor.
+bool mark_deleted(FormHandle handle);
     std::size_t flush_deletions();
     bool destroy(FormHandle handle);
     bool destroy_by_id(FormId id);

@@ -81,7 +81,7 @@ TEST_CASE(decode_climate_reads_the_timing_block_and_moons)
     CHECK_EQ(climate.moons(), 0xbf);
 }
 
-TEST_CASE(decode_climate_reads_the_weather_list_in_file_order)
+TEST_CASE(decode_climate_sorts_the_weather_list_by_descending_chance)
 {
     std::vector<std::uint8_t> payload;
 
@@ -100,12 +100,13 @@ TEST_CASE(decode_climate_reads_the_weather_list_in_file_order)
     const auto fields = decode_climate(payload.data(), payload.size());
     CHECK(fields.error.empty());
     CHECK_EQ(fields.weathers.size(), 3u);
-    CHECK_EQ(fields.weathers[0].weather, 0x10u);
-    CHECK_EQ(fields.weathers[0].chance, 25u);
-    CHECK_EQ(fields.weathers[0].chanceVar, 0u);
-    CHECK_EQ(fields.weathers[1].weather, 0x20u);
-    CHECK_EQ(fields.weathers[1].chance, 60u);
-    CHECK_EQ(fields.weathers[1].chanceVar, 0x30u);
+    // CompareSecondElement orders by decreasing chance (0x00582be0), not file order.
+    CHECK_EQ(fields.weathers[0].weather, 0x20u);
+    CHECK_EQ(fields.weathers[0].chance, 60u);
+    CHECK_EQ(fields.weathers[0].chanceVar, 0x30u);
+    CHECK_EQ(fields.weathers[1].weather, 0x10u);
+    CHECK_EQ(fields.weathers[1].chance, 25u);
+    CHECK_EQ(fields.weathers[1].chanceVar, 0u);
     CHECK_EQ(fields.weathers[2].weather, 0x40u);
     CHECK_EQ(fields.weathers[2].chance, 15u);
     CHECK_EQ(fields.weathers[2].chanceVar, 0u);

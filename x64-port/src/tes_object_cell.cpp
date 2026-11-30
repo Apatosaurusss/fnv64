@@ -96,16 +96,16 @@ CellFields decode_cell(const std::uint8_t* payload, std::size_t size)
         else if (tag == "XCLC")
         {
             // Interior cells ignore the grid: the reference gates XCLC on the exterior data block existing.
-            if (field.payloadSize < 12)
-            {
-                result.error = "CELL XCLC is shorter than 12 bytes";
-                return result;
-            }
+            // GetChunkData(exterior, 12) zero-fills the destination and copies min(chunk, 12), so an 8-byte chunk
+            // keeps its coordinates and leaves the trailing flag zero.
+            std::uint8_t block[12] = {};
+            const std::size_t copied = field.payloadSize < sizeof(block) ? field.payloadSize : sizeof(block);
+            std::memcpy(block, data, copied);
             if (!result.interior)
             {
-                result.gridX = read_i32(data);
-                result.gridY = read_i32(data + 4);
-                result.gridFlag = data[8];
+                result.gridX = read_i32(block);
+                result.gridY = read_i32(block + 4);
+                result.gridFlag = block[8];
             }
         }
         else if (tag == "XCLW")

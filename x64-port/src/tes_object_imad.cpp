@@ -111,10 +111,13 @@ ImadFields decode_imad(const std::uint8_t* payload, std::size_t size)
         }
         else if (tag == "DNAM")
         {
-            // The reference loads this block whole (GetChunkData(&Data, sizeof(Data))); half a block has no default.
-            if (!require_size(result, "DNAM", field.payloadSize, ImadData::kSize))
-                return result;
-            result.data = decode_data(data);
+            // The reference loads this block whole (GetChunkData(&Data, sizeof(Data))); GetChunkData zero-fills the
+            // destination and copies min(chunk, 0xf4), so a short block decodes its leading bytes and leaves the rest
+            // zero.
+            std::uint8_t block[ImadData::kSize] = {};
+            const std::size_t copied = field.payloadSize < sizeof(block) ? field.payloadSize : sizeof(block);
+            std::memcpy(block, data, copied);
+            result.data = decode_data(block);
             result.hasData = true;
         }
         else if (tag == "RDSD" || tag == "RDSI")

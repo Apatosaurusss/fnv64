@@ -290,16 +290,15 @@ TEST_CASE(decode_effect_shader_defaults_match_initialize)
     CHECK_EQ(fresh.addon_models(), 0u);
 }
 
-TEST_CASE(decode_effect_shader_rejects_short_data)
+TEST_CASE(decode_effect_shader_zero_fills_short_data)
 {
-    // One byte short of the 0x134-byte block.
+    // One byte short of the 0x134-byte block: the available bytes decode and the tail stays zero.
     std::vector<std::uint8_t> payload;
     put_tag(payload, "DATA", std::vector<std::uint8_t>(EfshData::kSize - 1, 0x11));
 
     auto fields = decode_effect_shader(payload.data(), payload.size());
-    CHECK(!fields.error.empty());
-    CHECK(fields.error.find("DATA") != std::string::npos);
-    CHECK(fields.error.find("308") != std::string::npos);
+    CHECK(fields.error.empty());
+    CHECK_EQ(fields.data.flags, 0x11u);   // first byte of the block
 }
 
 TEST_CASE(effect_shader_constructs_through_the_factory)
@@ -343,8 +342,8 @@ TEST_CASE(effect_shader_constructs_through_the_factory)
 TEST_CASE(effect_shader_factory_refuses_a_malformed_record)
 {
     register_effect_shader_form();
-    std::vector<std::uint8_t> payload;
-    put_tag(payload, "DATA", std::vector<std::uint8_t>(0x130, 0));
+    // A subrecord header that declares 0x130 bytes but supplies one is broken framing, not a short chunk.
+    std::vector<std::uint8_t> payload{'D', 'A', 'T', 'A', 0x30, 0x01, 0x00};
 
     alignas(FormBase) unsigned char memory[1024] = {};
     const char* error = nullptr;

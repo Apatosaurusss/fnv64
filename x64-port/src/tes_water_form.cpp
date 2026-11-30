@@ -175,14 +175,12 @@ WaterFields decode_water(const std::uint8_t* payload, std::size_t size)
         else if (tag == "DATA")
         {
             // 0x0057ef80 treats a non-legacy DATA chunk as the same 196-byte WaterShaderSettings block as DNAM and
-            // then resets the six trailing parameters. The 2-byte legacy damage shape is not accepted: FNV records
-            // carry the full block, and a shorter chunk cannot fill it.
-            if (field.payloadSize < WaterData::kWireSize)
-            {
-                result.error = "WATR DATA is shorter than 196 bytes";
-                return result;
-            }
-            result.data = read_water_data(data);
+            // then resets the six trailing parameters. GetChunkData zero-fills the destination and copies
+            // min(chunk, 196), so a short chunk decodes its leading bytes and leaves the rest zero.
+            std::uint8_t block[WaterData::kWireSize] = {};
+            const std::size_t copied = field.payloadSize < sizeof(block) ? field.payloadSize : sizeof(block);
+            std::memcpy(block, data, copied);
+            result.data = read_water_data(block);
             result.data.layer1UvScale = 100.0f;
             result.data.layer2UvScale = 100.0f;
             result.data.layer3UvScale = 100.0f;
@@ -193,13 +191,12 @@ WaterFields decode_water(const std::uint8_t* payload, std::size_t size)
         }
         else if (tag == "DNAM")
         {
-            // GetChunkData(&Data, 196) keeps the bytes verbatim, including the trailing UV/amplitude values.
-            if (field.payloadSize < WaterData::kWireSize)
-            {
-                result.error = "WATR DNAM is shorter than 196 bytes";
-                return result;
-            }
-            result.data = read_water_data(data);
+            // GetChunkData(&Data, 196) keeps the bytes verbatim, including the trailing UV/amplitude values, and
+            // zero-fills the destination for a short chunk.
+            std::uint8_t block[WaterData::kWireSize] = {};
+            const std::size_t copied = field.payloadSize < sizeof(block) ? field.payloadSize : sizeof(block);
+            std::memcpy(block, data, copied);
+            result.data = read_water_data(block);
         }
         else if (tag == "NNAM")
         {

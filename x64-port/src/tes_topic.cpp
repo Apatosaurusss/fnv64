@@ -96,11 +96,12 @@ TopicFields decode_topic(const std::uint8_t* payload, std::size_t size)
         }
         else if (tag == "DATA")
         {
-            // Load reads exactly two bytes into DialogueTopicData {type, cFlags}; a longer chunk keeps the first two.
-            if (!require_size(result, "DATA", field.payloadSize, TopicFields::kDataBytes))
-                return result;
-            result.type = data[0];
-            result.flags = data[1];
+            // Load reads two bytes into DialogueTopicData {type, cFlags}. Retail FNV DIAL records carry a one-byte
+            // DATA, which GetChunkData zero-fills, so a short chunk sets the type and leaves the flags at zero.
+            std::uint8_t block[TopicFields::kDataBytes] = {};
+            std::memcpy(block, data, field.payloadSize < sizeof(block) ? field.payloadSize : sizeof(block));
+            result.type = block[0];
+            result.flags = block[1];
         }
         else if (tag == "PNAM")
         {

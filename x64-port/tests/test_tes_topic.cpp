@@ -193,20 +193,24 @@ TEST_CASE(decode_topic_defaults_match_the_constructor)
     CHECK_EQ(topic.quest_info_count(), std::size_t{0});
 }
 
-TEST_CASE(decode_topic_rejects_short_data)
+TEST_CASE(decode_topic_zero_fills_a_short_data_chunk)
 {
     {
+        // Retail FalloutNV.esm DIAL records carry a one-byte DATA: the type is set and the flags stay zero.
         std::vector<std::uint8_t> payload;
         put_tag(payload, "DATA", {0x01});
         const auto fields = decode_topic(payload.data(), payload.size());
-        CHECK(!fields.error.empty());
-        CHECK(fields.error.find("DATA") != std::string::npos);
+        CHECK(fields.error.empty());
+        CHECK_EQ(fields.type, 1);
+        CHECK_EQ(fields.flags, 0);
     }
     {
         std::vector<std::uint8_t> payload;
         put_tag(payload, "DATA", {});
         const auto fields = decode_topic(payload.data(), payload.size());
-        CHECK(!fields.error.empty());
+        CHECK(fields.error.empty());
+        CHECK_EQ(fields.type, 0);
+        CHECK_EQ(fields.flags, 0);
     }
     // The other fixed-size readers reject short chunks too.
     {
@@ -288,8 +292,8 @@ TEST_CASE(topic_factory_refuses_a_malformed_record)
 {
     register_topic_form();
 
-    std::vector<std::uint8_t> payload;
-    put_tag(payload, "DATA", {0x01});
+    // A subrecord header that declares four bytes but supplies one is broken framing, not a short chunk.
+    std::vector<std::uint8_t> payload{'D', 'A', 'T', 'A', 0x04, 0x00, 0x01};
 
     alignas(FormBase) unsigned char memory[512] = {};
     const char* error = nullptr;

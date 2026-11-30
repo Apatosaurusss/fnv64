@@ -1,5 +1,7 @@
 #include "form_registry.hpp"
 
+#include "form_flags.hpp"
+
 namespace
 {
 std::string folded(std::string_view text)
@@ -122,6 +124,15 @@ bool FormRegistry::set_flags(FormHandle handle, std::uint32_t flags)
         return false;
     form->set_form_flags(flags);
     return store_.set_flags(handle, flags);
+}
+
+bool FormRegistry::mark_deleted(FormHandle handle)
+{
+    FormBase* form = get(handle);
+    if (!form)
+        return false;
+    const std::uint32_t flags = form->form_flags() | form_flags::bit(form_flags::Flag::Deleted);
+    return set_flags(handle, flags);
 }
 
 bool FormRegistry::set_editor_id(FormHandle handle, std::string_view editorId)

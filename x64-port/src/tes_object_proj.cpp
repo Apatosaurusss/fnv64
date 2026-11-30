@@ -110,32 +110,34 @@ ProjFields decode_proj(const std::uint8_t* payload, std::size_t size)
         }
         else if (tag == "DATA")
         {
-            // ReadTypedData(apFile, &Data, 0x54) consumes the fixed Properties block. Anything shorter leaves fields the
-            // reference would still read, so reject it instead of zero-filling.
-            if (!require_size(result, tag, field.payloadSize, BGSProjectile::kDataSize))
-                return result;
-            result.flags = read_u16(data + 0x00);
-            result.type = read_u16(data + 0x02);
-            result.gravity = read_f32(data + 0x04);
-            result.speed = read_f32(data + 0x08);
-            result.range = read_f32(data + 0x0c);
-            result.light = read_u32(data + 0x10);
-            result.muzzleFlashLight = read_u32(data + 0x14);
-            result.tracerChance = read_f32(data + 0x18);
-            result.explosionAltTriggerProximity = read_f32(data + 0x1c);
-            result.explosionAltTriggerTimer = read_f32(data + 0x20);
-            result.explosion = read_u32(data + 0x24);
-            result.sound = read_u32(data + 0x28);
-            result.muzzleFlashDuration = read_f32(data + 0x2c);
-            result.fadeDuration = read_f32(data + 0x30);
-            result.impactForce = read_f32(data + 0x34);
-            result.countdownSound = read_u32(data + 0x38);
-            result.disableSound = read_u32(data + 0x3c);
-            result.defaultWeaponSource = read_u32(data + 0x40);
-            result.rotationX = read_f32(data + 0x44);
-            result.rotationY = read_f32(data + 0x48);
-            result.rotationZ = read_f32(data + 0x4c);
-            result.bouncyMult = read_f32(data + 0x50);
+            // ReadTypedData(apFile, &Data, 0x54) consumes the fixed Properties block. GetChunkData zero-fills the
+            // destination and copies min(chunk, 0x54), so a short block decodes its leading bytes and leaves the rest
+            // zero.
+            std::uint8_t block[BGSProjectile::kDataSize] = {};
+            const std::size_t copied = field.payloadSize < sizeof(block) ? field.payloadSize : sizeof(block);
+            std::memcpy(block, data, copied);
+            result.flags = read_u16(block + 0x00);
+            result.type = read_u16(block + 0x02);
+            result.gravity = read_f32(block + 0x04);
+            result.speed = read_f32(block + 0x08);
+            result.range = read_f32(block + 0x0c);
+            result.light = read_u32(block + 0x10);
+            result.muzzleFlashLight = read_u32(block + 0x14);
+            result.tracerChance = read_f32(block + 0x18);
+            result.explosionAltTriggerProximity = read_f32(block + 0x1c);
+            result.explosionAltTriggerTimer = read_f32(block + 0x20);
+            result.explosion = read_u32(block + 0x24);
+            result.sound = read_u32(block + 0x28);
+            result.muzzleFlashDuration = read_f32(block + 0x2c);
+            result.fadeDuration = read_f32(block + 0x30);
+            result.impactForce = read_f32(block + 0x34);
+            result.countdownSound = read_u32(block + 0x38);
+            result.disableSound = read_u32(block + 0x3c);
+            result.defaultWeaponSource = read_u32(block + 0x40);
+            result.rotationX = read_f32(block + 0x44);
+            result.rotationY = read_f32(block + 0x48);
+            result.rotationZ = read_f32(block + 0x4c);
+            result.bouncyMult = read_f32(block + 0x50);
         }
         else if (tag == "VNAM")
         {

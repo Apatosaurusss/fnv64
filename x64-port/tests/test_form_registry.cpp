@@ -315,3 +315,42 @@ TEST_CASE(form_registry_editor_ids_are_case_insensitive_and_owned_by_the_index)
     CHECK(registry.find_by_editor_id("OtherStatic") == nullptr);
     CHECK(registry.flush_deletions() == 1u);
 }
+
+TEST_CASE(form_registry_mark_deleted_keeps_the_form_live)
+{
+    // A plugin record's deletion flag is not a removal: the form keeps its FormID, index entry and editor ID.
+    PooledAllocator allocator;
+    FormRegistry registry(allocator);
+    reset_counters();
+
+    int seed = 3;
+    const auto handle = registry.create(0x000000b0, TestForm::kFormType, 0x8u, sizeof(TestForm),
+                                        &make_test_form, &seed);
+    CHECK(handle != kInvalidHandle);
+    CHECK(registry.set_editor_id(handle, "Tombstone"));
+    auto* form = registry.find(0x000000b0);
+    CHECK(form != nullptr);
+
+    CHECK(registry.mark_deleted(handle));
+    CHECK_EQ(form->form_flags(), 0x28u);                  // 0x8 | 0x20
+    CHECK_EQ(registry.index().flags_of(handle), 0x28u);
+    CHECK_EQ(registry.find(0x000000b0), form);
+    CHECK_EQ(registry.find_by_editor_id("tombstone"), form);
+    CHECK_EQ(registry.find_by_editor_id("TOMBSTONE"), form);
+    CHECK_EQ(registry.live_forms(), 1u);
+    CHECK_EQ(registry.queued_deletions(), 0u);
+    CHECK_EQ(TestForm::destroyed, 0);
+    CHECK(registry.matches_index(handle));
+
+    // Idempotent, and a stale handle is refused without touching anything.
+    CHECK(registry.mark_deleted(handle));
+    CHECK_EQ(form->form_flags(), 0x28u);
+    CHECK_EQ(registry.mark_deleted(kInvalidHandle), false);
+
+    // The real deletion path still removes and destroys exactly once.
+    CHECK(registry.queue_delete(handle));
+    CHECK_EQ(registry.find(0x000000b0), nullptr);
+    CHECK_EQ(registry.find_by_editor_id("tombstone"), nullptr);
+    CHECK_EQ(registry.flush_deletions(), 1u);
+    CHECK_EQ(TestForm::destroyed, 1);
+}

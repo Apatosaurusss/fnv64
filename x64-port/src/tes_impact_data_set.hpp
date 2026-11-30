@@ -26,22 +26,20 @@
 // There is no FULL, MODL, SCRI or OBND-owned field on this form; its 0x4c layout holds only the twelve BGSImpactData*
 // links. Unknown tags are ignored because the reference switch has no default case.
 //
-// IPDS DATA is a packed sequence of 5-byte entries, in record order:
-//   +0x00  uint8   material type (0 stone, 1 dirt, 2 grass, 3 glass, 4 metal, 5 wood, 6 organic, 7 cloth, 8 water,
-//                  9 hollow metal, 10 organic bug, 11 organic glow)
-//   +0x01  FormId  impact data (IPCT), little-endian 32-bit; null means no impact for that material
-// The entry count is not stored; it is the chunk length divided by five. A DATA chunk that does not hold a whole
-// number of entries is malformed, not a default. Entries from several DATA chunks accumulate in file order.
+// IPDS DATA is twelve consecutive 32-bit FormIDs, one per material type:
+//   0 stone, 1 dirt, 2 grass, 3 glass, 4 metal, 5 wood, 6 organic, 7 cloth, 8 water, 9 hollow metal, 10 organic bug,
+//   11 organic glow. The slot index is the material type; a null word means no impact for that material.
+// GetChunkData copies min(chunk, 48) bytes into a zeroed array, so a short chunk zero-fills the tail (a partial dword
+// keeps its available bytes) and the table is always twelve entries. A later DATA chunk replaces the table.
 //
-// ResetFormData's default is an empty table: every material maps to null. The port represents that as an empty vector;
-// a missing material simply has no mapping.
+// ResetFormData's default is twelve null slots. The port returns an empty vector for a record with no DATA and twelve
+// entries once DATA has been seen.
 
-// One IPDS DATA entry. The serialized entry is five bytes; the struct itself is not packed, so its in-memory size is
-// whatever the compiler chooses.
+// One IPDS DATA slot. The serialized entry is a single 32-bit FormID and the slot index is the material type.
 struct ImpactSetMapping
 {
-    std::uint8_t materialType = 0;   // serialized +0x00
-    FormId impactData = 0;           // serialized +0x01
+    std::uint8_t materialType = 0;   // slot index
+    FormId impactData = 0;           // serialized +0x00, 4 bytes
 };
 
 // What an IPDS record supplies. Kept separate from the object so the record can be decoded and checked without

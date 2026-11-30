@@ -63,16 +63,16 @@ ImpactSetFields decode_impact_set(const std::uint8_t* payload, std::size_t size)
         }
         else if (tag == "DATA")
         {
-            // DATA is twelve 32-bit FormIDs, one per material type (reference copies sizeof(ppImpactData) = 48 bytes and
-            // swaps the dwords). A short chunk is zero-filled, so the mapping count is always twelve and the index is
-            // the material type.
+            // DATA is twelve 32-bit FormIDs, one per material type (reference copies sizeof(ppImpactData) = 48 bytes
+            // into a zeroed array and swaps the dwords). GetChunkData keeps a partial trailing dword, so copy what
+            // exists into a zeroed block and read all twelve slots.
+            std::uint8_t block[BGSImpactDataSet::kMaterialCount * 4] = {};
+            std::memcpy(block, data, field.payloadSize < sizeof(block) ? field.payloadSize : sizeof(block));
             result.mappings.assign(BGSImpactDataSet::kMaterialCount, ImpactSetMapping{});
             for (std::size_t slot = 0; slot < BGSImpactDataSet::kMaterialCount; ++slot)
             {
-                const std::size_t offset = slot * 4;
                 result.mappings[slot].materialType = static_cast<std::uint8_t>(slot);
-                if (offset + 4 <= field.payloadSize)
-                    result.mappings[slot].impactData = read_u32(data + offset);
+                result.mappings[slot].impactData = read_u32(block + slot * 4);
             }
         }
         // Everything else is ignored, as the reference switch has no default case.

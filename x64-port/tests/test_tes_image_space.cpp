@@ -203,22 +203,28 @@ TEST_CASE(decode_image_space_defaults_are_zeroed)
     CHECK_EQ(fresh.data().cinematicContrast, 0.0f);
 }
 
-TEST_CASE(decode_image_space_rejects_short_dnam)
+TEST_CASE(decode_image_space_zero_fills_short_dnam)
 {
-    // One byte short of the 0x98-byte block.
+    // One byte short of the 0x98-byte block: GetChunkData zero-fills the destination, so only the bytes actually
+    // present decode and the rest stay zero.
     std::vector<std::uint8_t> payload;
-    put_tag(payload, "DNAM", std::vector<std::uint8_t>(ImgsData::kSize - 1, 0x11));
+    put_tag(payload, "DNAM", std::vector<std::uint8_t>{0x00, 0x00, 0x80, 0x3f});
 
     auto fields = decode_image_space(payload.data(), payload.size());
-    CHECK(!fields.error.empty());
-    CHECK(fields.error.find("DNAM") != std::string::npos);
+    CHECK(fields.error.empty());
+    CHECK_EQ(fields.data.eyeAdaptSpeed, 1.0f);
+    CHECK_EQ(fields.data.blurRadius, 0.0f);
+    CHECK_EQ(fields.data.sunlightDimmer, 0.0f);
+    CHECK_EQ(fields.data.flags, 0u);
 
-    // The reference's legacy 0x94-byte block is also refused by the port, not expanded.
+    // A legacy 0x94-byte block is expanded: the dword at +0x38 becomes 1.0f and the source tail shifts to +0x3C.
     std::vector<std::uint8_t> legacy;
-    put_tag(legacy, "DNAM", std::vector<std::uint8_t>(0x94, 0x22));
+    put_tag(legacy, "DNAM", std::vector<std::uint8_t>(0x94, 0));
     fields = decode_image_space(legacy.data(), legacy.size());
-    CHECK(!fields.error.empty());
-    CHECK(fields.error.find("152") != std::string::npos);
+    CHECK(fields.error.empty());
+    CHECK_EQ(fields.data.flags, 0u);
+    CHECK_EQ(fields.data.skinDimmer, 1.0f);
+    CHECK_EQ(fields.data.bloomBlurRadius, 0.0f);
 }
 
 TEST_CASE(decode_image_space_ignores_unknown_tags_and_long_dnam)
@@ -280,12 +286,11 @@ TEST_CASE(image_space_constructs_through_the_factory)
 TEST_CASE(image_space_factory_refuses_a_malformed_record)
 {
     register_image_space_form();
-    std::vector<std::uint8_t> payload;
-    put_tag(payload, "DNAM", std::vector<std::uint8_t>(0x90, 0));
-
-    alignas(FormBase) unsigned char memory[512] = {};
+    // A declared chunk whose payload is missing is a malformed subrecord walk, not a default.
+    const std::uint8_t truncated[] = {'D', 'N', 'A', 'M', 0x98, 0x00, 0x01};
     const char* error = nullptr;
-    CHECK(construct_form(83, memory, payload.data(), payload.size(), &error) == nullptr);
+    alignas(FormBase) unsigned char memory[512] = {};
+    CHECK(construct_form(83, memory, truncated, sizeof truncated, &error) == nullptr);
     CHECK(error != nullptr);
     CHECK(!std::string(error).empty());
 }

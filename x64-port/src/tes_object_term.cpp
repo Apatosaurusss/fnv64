@@ -127,15 +127,14 @@ TermFields decode_term(const std::uint8_t* payload, std::size_t size)
         }
         else if (tag == "DNAM")
         {
-            // TerminalCompareData: difficulty, flags, server type, one unused byte. Load copies all four bytes.
-            if (field.payloadSize < 4)
-            {
-                result.error = "TERM DNAM is shorter than 4 bytes";
-                return result;
-            }
-            result.difficulty = data[0];
-            result.flags = data[1];
-            result.serverType = data[2];
+            // TerminalCompareData: difficulty, flags, server type, one unused byte. GetChunkData zero-fills the
+            // destination and copies min(chunk, 4), so a short chunk keeps its leading bytes and leaves the rest zero.
+            std::uint8_t block[4] = {};
+            const std::size_t copied = field.payloadSize < sizeof(block) ? field.payloadSize : sizeof(block);
+            std::memcpy(block, data, copied);
+            result.difficulty = block[0];
+            result.flags = block[1];
+            result.serverType = block[2];
         }
         else if (tag == "ITXT")
         {
