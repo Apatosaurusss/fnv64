@@ -241,6 +241,16 @@ allowed. The function map contains no alternate EYES loader body; `TESNPC::SwapE
 consumer and does not duplicate this record implementation. This form port does not yet model generic OBND storage,
 save restoration, or NPC eye selection.
 
+## MICN: menu icon texture path
+
+`BGSMenuIcon::Load` (`0x00590350`) is in the sole retail `/Od` recipe unit
+`src/fallout_shared/bgsmenuicon.cpp`. Its constructor (`0x00590210`) is supplied by the `/Od` staging source
+`src/staging/blk_00580000_od.cpp`, based on the `BGSMenuIcon` object-file call graph. The factory's type-5 case in
+`TESDataHandler::ConstructObject` constructs `BGSMenuIcon`. The loader checks type 5, forwards OBND to the generic
+`TESForm::readOBNDSubRecord`, and handles EDID plus ICON; `TESIcon` inherits `TESTexture`, so ICON is a texture path.
+The x64 form stores that path without carrying the two-base x86 layout. EDID stays in the registry, and the generic
+OBND handler is not claimed as ported. Save/copy behavior and menu icon lookup are still open.
+
 ## FURN: ACTI record data plus marker mask
 
 The engine factory constructs `TESFurniture` for type 39 (`0x27`), confirmed by case 39 in

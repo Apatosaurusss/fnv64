@@ -8,6 +8,7 @@
 #include "tes_global.hpp"
 #include "tes_eyes.hpp"
 #include "tes_furniture.hpp"
+#include "tes_menu_icon.hpp"
 #include "tes_object_key.hpp"
 #include "tes_object_ligh.hpp"
 #include "tes_object_misc.hpp"
@@ -164,4 +165,5 @@ void register_builtin_forms()
     register_misc_form();
     register_eyes_form();
     register_furniture_form();
+    register_menu_icon_form();
 }
