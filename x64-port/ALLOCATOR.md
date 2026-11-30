@@ -116,5 +116,17 @@ lock types.
 `x64-port/src/fixed_pool.*` now covers the pool path: the 37 specs above, page-at-a-time commit, an intrusive free list
 overlaying the blocks, `block_capacity`/`blocks_in_use` statistics, and `PooledAllocator`, which rounds a request as
 `MemoryManager::Allocate` does and indexes the size table. `ptr >> 24` is replaced by an ownership check against the
-pool's committed range, so `size_of` answers the same question without an address-space layout. Unported: returning a
-fully free page to the reservation (`MemoryPool::FreePage`), and the heap and scrap paths behind the fallback.
+pool's committed range, so `size_of` answers the same question without an address-space layout.
+
+`x64-port/src/heap_arena.*` covers the heap behind it: an eight-byte-aligned block chain with a 28-bit size and flags
+in the header, first-fit allocation from 1024 size-class free lists (located through a bitmap instead of the engine's
+sub-bucket counters), splitting, neighbour coalescing, page commit on growth, and `CleanEnd` returning the free tail and
+decommitting every page above the initial commit. `PooledAllocator` falls back to it, so no CRT allocator remains in the
+routing path.
+
+Two deliberate differences, both behavioural rather than structural: the header is 16 bytes because it holds a full
+pointer, so a split needs a 32-byte remainder (header plus two links), and the minimum payload is 16 for the same
+reason, where `BaseAllocate` allowed 8.
+
+Unported: returning a fully free page to the reservation (`MemoryPool::FreePage`), the scrap-heap cache, TLS heap
+selection, and `ProcessMemoryProblem`.
