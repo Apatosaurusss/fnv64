@@ -21,11 +21,17 @@ std::uint8_t FormStore::handle_generation(FormHandle handle) noexcept
 
 FormHandle FormStore::add(FormId id, std::uint8_t formType, void* form)
 {
+    return add(id, formType, 0, form);
+}
+
+FormHandle FormStore::add(FormId id, std::uint8_t formType, std::uint32_t flags, void* form)
+{
     if (const auto existing = by_id_.find(id); existing != by_id_.end())
     {
         auto& slot = slots_[existing->second];
         slot.form = form;
         slot.formType = formType;
+        slot.flags = flags;
         return make_handle(existing->second, slot.generation);
     }
 
@@ -61,6 +67,7 @@ FormHandle FormStore::add(FormId id, std::uint8_t formType, void* form)
     slot.id = id;
     slot.form = form;
     slot.formType = formType;
+    slot.flags = flags;
     slot.live = true;
     return make_handle(index, slot.generation);
 }
@@ -84,6 +91,8 @@ bool FormStore::remove(FormHandle handle)
     slot.live = false;
     slot.form = nullptr;
     slot.id = 0;
+    slot.formType = 0;
+    slot.flags = 0;
     // Retire the slot instead of wrapping: an old handle must never become valid again.
     if (retire)
         slot.generation = 0;
@@ -153,6 +162,33 @@ void* FormStore::get(FormHandle handle) const
     if (!slot.live || slot.generation != handle_generation(handle))
         return nullptr;
     return slot.form;
+}
+
+std::uint32_t FormStore::flags_of(FormHandle handle) const
+{
+    if (handle == kInvalidHandle)
+        return 0;
+    const auto index = handle_index(handle);
+    if (index >= slots_.size())
+        return 0;
+    const auto& slot = slots_[index];
+    if (!slot.live || slot.generation != handle_generation(handle))
+        return 0;
+    return slot.flags;
+}
+
+bool FormStore::set_flags(FormHandle handle, std::uint32_t flags)
+{
+    if (handle == kInvalidHandle)
+        return false;
+    const auto index = handle_index(handle);
+    if (index >= slots_.size())
+        return false;
+    auto& slot = slots_[index];
+    if (!slot.live || slot.generation != handle_generation(handle))
+        return false;
+    slot.flags = flags;
+    return true;
 }
 
 std::optional<std::uint8_t> FormStore::type(FormHandle handle) const

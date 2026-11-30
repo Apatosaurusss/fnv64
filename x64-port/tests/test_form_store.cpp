@@ -204,3 +204,21 @@ TEST_CASE(form_store_rename_rejects_a_stale_handle)
     CHECK_EQ(store.rename(handle, 0x00000020), false);
     CHECK_EQ(store.rename(kInvalidHandle, 0x00000020), false);
 }
+TEST_CASE(form_store_carries_the_form_flags)
+{
+    FormStore store;
+    const auto handle = store.add(0x00000010, 6, 0x00000008u, &anchor_a);   // Initialized
+    CHECK_EQ(store.flags_of(handle), 0x8u);
+
+    CHECK(store.set_flags(handle, 0x00000008u | 0x00000002u));               // plus Altered
+    CHECK_EQ(store.flags_of(handle), 0xau);
+
+    // A replacement is a different form, so it brings its own flags rather than inheriting.
+    const auto replaced = store.add(0x00000010, 6, 0x00000001u, &anchor_b);
+    CHECK_EQ(replaced, handle);
+    CHECK_EQ(store.flags_of(handle), 0x1u);
+
+    CHECK(store.remove(handle));
+    CHECK_EQ(store.flags_of(handle), 0u);
+    CHECK_EQ(store.set_flags(handle, 0x8u), false);
+}
