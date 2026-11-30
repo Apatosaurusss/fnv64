@@ -42,6 +42,11 @@ public:
     bool override_form(FormHandle handle, std::uint8_t formType, std::uint32_t flags, const FormOverride& ops,
                        void* user);
 
+    // In-place rebuild: same handle, address and editor-ID key. Every check runs before the destructor; if the factory
+    // declines or throws, the handle is retired rather than left pointing at freed storage.
+    bool reconstruct(FormHandle handle, std::uint8_t formType, std::uint32_t flags, std::size_t bytes,
+                     FormArena::Factory factory, void* user);
+
     // The engine's deletion, in two parts. queue_delete is SetFormID(0), removal from the index and editor-ID map, and
     // the form goes on the deferred list; flush_deletions runs the deleting destructor and frees. destroy does both.
     bool queue_delete(FormHandle handle);

@@ -34,6 +34,10 @@ FormBase* make_test_form(void* memory, void* user)
     return new (memory) TestForm(*static_cast<int*>(user));
 }
 
+FormBase* throwing_test_form(void*, void*)
+{
+    throw 1;
+}
 void clear_test_form(FormBase* form) noexcept
 {
     ++TestForm::cleared;
@@ -353,4 +357,51 @@ TEST_CASE(form_registry_mark_deleted_keeps_the_form_live)
     CHECK_EQ(registry.find_by_editor_id("tombstone"), nullptr);
     CHECK_EQ(registry.flush_deletions(), 1u);
     CHECK_EQ(TestForm::destroyed, 1);
+}
+
+TEST_CASE(form_registry_reconstruct_rebuilds_in_place)
+{
+    PooledAllocator allocator;
+    FormRegistry registry(allocator);
+    reset_counters();
+
+    int seed = 1;
+    int replacement = 77;
+    const auto handle = registry.create(0x000000c0, TestForm::kFormType, 0x8u, sizeof(TestForm),
+                                        &make_test_form, &seed);
+    CHECK(handle != kInvalidHandle);
+    registry.set_editor_id(handle, "Rebuilt");
+    auto* form = registry.find(0x000000c0);
+
+    CHECK(registry.reconstruct(handle, TestForm::kFormType, 0x2u, sizeof(TestForm), &make_test_form, &replacement));
+    CHECK_EQ(registry.find(0x000000c0), form);                 // same address
+    CHECK_EQ(registry.find_by_editor_id("rebuilt"), form);     // editor ID key survived
+    CHECK_EQ(static_cast<TestForm*>(form)->value, 77);
+    CHECK_EQ(form->form_id(), 0x000000c0u);
+    CHECK_EQ(form->form_flags(), 0x2u);
+    CHECK_EQ(TestForm::constructed, 2);
+    CHECK_EQ(TestForm::destroyed, 1);                          // the old object's destructor ran
+    CHECK_EQ(registry.arena().live_forms(), 1u);
+    CHECK(registry.matches_index(handle));
+}
+
+TEST_CASE(form_registry_reconstruct_failure_retires_the_handle)
+{
+    PooledAllocator allocator;
+    FormRegistry registry(allocator);
+    reset_counters();
+
+    int seed = 1;
+    const auto handle = registry.create(0x000000c1, TestForm::kFormType, 0x8u, sizeof(TestForm),
+                                        &make_test_form, &seed);
+    registry.set_editor_id(handle, "Doomed");
+
+    CHECK_EQ(registry.reconstruct(handle, TestForm::kFormType, 0x2u, sizeof(TestForm), &throwing_test_form, nullptr),
+             false);
+    CHECK(registry.get(handle) == nullptr);
+    CHECK_EQ(registry.find(0x000000c1), nullptr);
+    CHECK_EQ(registry.find_by_editor_id("Doomed"), nullptr);
+    CHECK_EQ(registry.live_forms(), 0u);
+    CHECK_EQ(registry.arena().live_forms(), 0u);
+    CHECK_EQ(registry.arena().live_bytes(), 0u);
 }

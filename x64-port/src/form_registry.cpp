@@ -48,6 +48,39 @@ bool FormRegistry::override_form(FormHandle handle, std::uint8_t formType, std::
     return store_.set_flags(handle, flags);
 }
 
+bool FormRegistry::reconstruct(FormHandle handle, std::uint8_t formType, std::uint32_t flags, std::size_t bytes,
+                               FormArena::Factory factory, void* user)
+{
+    FormBase* form = get(handle);
+    if (!form || form->form_type() != formType || !factory)
+        return false;
+    if (!matches_index(handle) || bytes < sizeof(FormBase) || bytes > arena_.bytes_of(form))
+        return false;
+    const FormId id = form->form_id();
+    const std::uint8_t source0 = form->source_file(0);
+    const std::uint8_t source1 = form->source_file(1);
+
+    FormBase* replacement = arena_.reconstruct(form, bytes, factory, user);
+    if (!replacement)
+    {
+        // The old object is gone; retire the handle and its editor-ID alias rather than dangle.
+        store_.remove(handle);
+        if (const auto existing = editorIdByHandle_.find(handle); existing != editorIdByHandle_.end())
+        {
+            editorIds_.erase(existing->second);
+            editorIdByHandle_.erase(existing);
+        }
+        return false;
+    }
+    replacement->set_form_id(id);
+    replacement->set_form_type(formType);
+    replacement->set_form_flags(flags);
+    replacement->set_source_file(0, source0);
+    replacement->set_source_file(1, source1);
+    // The id already exists, so add() rewrites the slot in place and returns the same handle.
+    return store_.add(id, formType, flags, replacement) == handle;
+}
+
 bool FormRegistry::queue_delete(FormHandle handle)
 {
     FormBase* form = get(handle);

@@ -24,6 +24,10 @@ public:
 
     // Null when the allocation fails, or when the factory declines or throws (the block is released in both cases).
     FormBase* create(std::size_t bytes, Factory factory, void* user) noexcept;
+    // Reuses object's charged block: virtual destructor, then the factory constructs the replacement there. Refuses
+    // when object is null, bytes is below FormBase, or bytes exceeds the charged size (nothing is touched). A null,
+    // declining or throwing factory releases the block and returns null.
+    FormBase* reconstruct(FormBase* object, std::size_t bytes, Factory factory, void* user) noexcept;
     // Runs the virtual destructor and returns the block. False for null; the caller must not use the pointer after.
     bool destroy(FormBase* object) noexcept;
 

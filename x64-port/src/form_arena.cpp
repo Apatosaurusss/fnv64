@@ -32,6 +32,35 @@ FormBase* FormArena::create(std::size_t bytes, Factory factory, void* user) noex
     return object;
 }
 
+FormBase* FormArena::reconstruct(FormBase* object, std::size_t bytes, Factory factory, void* user) noexcept
+{
+    if (!object || bytes < sizeof(FormBase))
+        return nullptr;
+    const std::size_t charged = allocator_.size_of(object);
+    if (charged == 0 || bytes > charged)
+        return nullptr;                     // no growth; the old object and its block are untouched
+    void* memory = static_cast<void*>(object);
+    object->~FormBase();
+    FormBase* replacement = nullptr;
+    if (factory)
+    {
+        try
+        {
+            replacement = factory(memory, user);
+        }
+        catch (...)
+        {
+            replacement = nullptr;
+        }
+    }
+    if (replacement)
+        return replacement;                 // same block and charge: counters unchanged
+    allocator_.deallocate(memory);
+    --liveForms_;
+    liveBytes_ -= charged;
+    return nullptr;
+}
+
 bool FormArena::destroy(FormBase* object) noexcept
 {
     if (!object)
