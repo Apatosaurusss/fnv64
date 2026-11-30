@@ -19,8 +19,11 @@
 
 #include "bsa_header.hpp"
 #include "bsa_hash.hpp"
+#include "form_load.hpp"
+#include "form_registry.hpp"
 #include "load_order.hpp"
 #include "monitor_ticks.hpp"
+#include "tes_object_stat.hpp"
 #include "nif_index.hpp"
 #include "path_util.hpp"
 #include "plugin_header.hpp"
@@ -791,6 +794,115 @@ int main(int argc, char** argv)
         return 0;
     }
 
+    if (argc == 3 && command == "--index-stats")
+    {
+        register_builtin_forms();
+        const auto index = index_plugin(argv[2]);
+        if (!index.error.empty())
+        {
+            std::cerr << index.error << '\n';
+            return 1;
+        }
+
+        // The ids are file-local: for the master (compile index 0) they are also the runtime ids.
+        const bool fileIsMaster = (index.metadata.header.recordFlags & kFormMasterFlag) != 0;
+        struct StatJob
+        {
+            StatFields fields;
+        };
+        const auto make_stat = [](void* memory, void* user) -> FormBase* {
+            auto* job = static_cast<StatJob*>(user);
+            return new (memory) TESObjectSTAT(std::move(job->fields));
+        };
+
+        FormRegistry registry;
+        std::size_t records = 0, loaded = 0, failed = 0, withEditorId = 0, withBounds = 0, withModel = 0;
+        std::string firstError;
+        std::string sample;
+        FormId firstMissingBounds = 0;
+        FormId firstMissingModel = 0;
+
+        for (const auto& record : index.records)
+        {
+            if (std::string_view(record.type.data(), record.type.size()) != "STAT")
+                continue;
+            ++records;
+
+            const auto payload = read_plugin_record(argv[2], record);
+            if (!payload.error.empty())
+            {
+                ++failed;
+                if (firstError.empty())
+                    firstError = payload.error;
+                continue;
+            }
+            auto fields = decode_stat(payload.bytes.data(), payload.bytes.size());
+            if (!fields.error.empty())
+            {
+                ++failed;
+                if (firstError.empty())
+                    firstError = fields.error;
+                continue;
+            }
+
+            auto editorId = fields.editorId;
+            const bool hasBounds = fields.bounds.present;
+            const bool hasModel = !fields.model.empty();
+            StatJob job{std::move(fields)};
+            const auto flags = loaded_form_flags(record.flags, false, fileIsMaster, true);
+            const auto handle = registry.create(record.formId, 32, flags, sizeof(TESObjectSTAT), make_stat, &job);
+            if (handle == kInvalidHandle)
+            {
+                ++failed;
+                if (firstError.empty())
+                    firstError = "registry refused a stat";
+                continue;
+            }
+            ++loaded;
+            if (hasBounds)
+                ++withBounds;
+            else if (firstMissingBounds == 0)
+                firstMissingBounds = record.formId;
+            if (hasModel)
+                ++withModel;
+            else if (firstMissingModel == 0)
+                firstMissingModel = record.formId;
+            if (!editorId.empty() && registry.set_editor_id(handle, editorId))
+                ++withEditorId;
+            if (sample.empty())
+            {
+                auto* stat = static_cast<TESObjectSTAT*>(registry.get(handle));
+                char line[512];
+                std::snprintf(line, sizeof(line), "0x%08x flags 0x%x \"%s\" %s radius %.3f", record.formId,
+                              stat->form_flags(), editorId.c_str(),
+                              stat->model().c_str(), stat->bounds().radius());
+                sample = line;
+            }
+        }
+
+        std::cout << "STAT records: " << records << ", loaded " << loaded << ", failed " << failed << '\n'
+                  << "with editor ID: " << withEditorId << ", with bounds: " << withBounds
+                  << ", with model: " << withModel << '\n';
+        if (!firstError.empty())
+            std::cout << "first failure: " << firstError << '\n';
+        if (!sample.empty())
+            std::cout << "sample: " << sample << '\n';
+        if (firstMissingBounds)
+            std::cout << "first stat without OBND: 0x" << std::hex << firstMissingBounds << std::dec << '\n';
+        if (firstMissingModel)
+            std::cout << "first stat without MODL: 0x" << std::hex << firstMissingModel << std::dec << '\n';
+
+        // Deletion is the engine's sequence, run here over every form so the run ends with nothing live.
+        std::size_t destroyed = 0;
+        for (const auto id : registry.ids())
+            if (registry.destroy_by_id(id))
+                ++destroyed;
+        registry.flush_deletions();
+        std::cout << "destroyed " << destroyed << " forms, arena live bytes " << registry.arena().live_bytes()
+                  << '\n';
+        return destroyed == loaded && registry.arena().live_bytes() == 0 ? 0 : 1;
+    }
+
     if (argc >= 4 && command == "--find-loaded-form")
     {
         FormId requested{};
@@ -1320,6 +1432,7 @@ int main(int argc, char** argv)
                   << "       fnv64_x64 --resolve-plugin-form <hex-form-id> <plugins-in-order...>\n"
                   << "       fnv64_x64 --find-loaded-form <hex-form-id> <plugins-in-order...>\n"
                   << "       fnv64_x64 --index-loaded-forms <hex-form-id> <plugins-in-order...>\n"
+                  << "       fnv64_x64 --index-stats <plugin.esm>\n"
                   << "       fnv64_x64 --inspect-bsa <archive.bsa>\n"
                   << "       fnv64_x64 --list-bsa <archive.bsa>\n"
                   << "       fnv64_x64 --check-bsa <archive.bsa>\n"

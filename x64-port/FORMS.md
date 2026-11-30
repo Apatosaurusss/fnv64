@@ -134,3 +134,32 @@ Two engine behaviours the registry now reproduces, both confirmed against the re
 
 Also corrected: extra-data type `0x0D` is **`ExtraScript`**, not a deletion record; `~ExtraScript` owns only a
 `ScriptLocals`. The deletion entry point is `TESSaveLoadGame::DeleteForm`, not the extra-data walk.
+
+## The first ported type: TESObjectSTAT
+
+`TESObjectSTAT` (type 32) is the base object every static reference points at, and the first type constructed, loaded,
+registered and destroyed through the hybrid layer (`src/tes_object_stat.*`).
+
+- `TESObjectSTAT::Load` (`0x0051b280`) accepts `EDID`, `OBND`, `MODL`/`MODT`/`MODD`/`MOSD`/`MODS`, `BRUS` and `RNAM`,
+  and has no default case, so an unknown tag is skipped. Only **`MODL` is a path**: `MODT` is a 24-byte-entry texture
+  list, `MODD`/`MOSD` are one-byte model flags and `MODS` is the count-prefixed texture-swap list. Reading any of those
+  as a string would overwrite the model, which is why the port skips them until their consumers exist. `BRUS` clamps
+  above 10 to `0xff`.
+- `OBND` is **six `int16`** — two three-component corners — because `TESBoundObject::LoadBoundData` (`0x0050e810`) reads
+  exactly 12 bytes into two `ShortPoint3`s. `GetBoundSize` (`0x0050ebf0`) is `0.5 * |max - min|`; the constant at
+  `0x01011588` is the double 0.5, not a float.
+- The editor ID is not a form field: `SetEditorID_AtRuntime` puts it in `ms_pEditorIDMap`, so the port's registry owns
+  the string and matches case-insensitively.
+
+Retail evidence, `--index-stats FalloutNV.esm`:
+
+```text
+STAT records: 6785, loaded 6785, failed 0
+with editor ID: 6785, with bounds: 6769, with model: 6780
+sample: 0x00000001 flags 0x3 "DoorMarker" MarkerTeleport.nif radius 84.848
+destroyed 6785 forms, arena live bytes 0
+```
+
+The 16 without `OBND` and 5 without `MODL` are real: `--read-plugin-record` shows `0x00000002` with `EDID`, `MODL`,
+`MODB` and no `OBND`, and `0x00000015` with `EDID` and `OBND` but no `MODL`. The run also exercises the whole lifecycle
+— construct, register, find by id and editor ID, delete, deferred flush — and ends with the arena at zero bytes.
