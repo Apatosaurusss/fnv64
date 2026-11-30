@@ -2,9 +2,14 @@
 
 FixedPool::FixedPool(PoolSpec spec) noexcept : spec_(spec), pages_(spec.reserveBytes)
 {
-    // 0x1000 / blockSize, the engine's entries per page. The tail of a page is unusable when the size does not divide
-    // it, which is why a 596-byte block wastes 520 bytes per page in the original too.
-    blocksPerPage_ = pages_.page_size() / spec_.blockSize;
+    // The reference carves at the block size because a free-list link is 4 bytes there. On x64 the link is 8 bytes, so
+    // a 12-byte block would put an 8-byte pointer at 12, 24, 36 ... and leave every odd block 4-byte aligned. The
+    // stride is rounded up to the link width; the block is still charged its requested size.
+    stride_ = (spec_.blockSize + kAlignment - 1) & ~(kAlignment - 1);
+    if (stride_ < kAlignment)
+        stride_ = kAlignment;
+
+    blocksPerPage_ = pages_.page_size() / stride_;
     if (blocksPerPage_ == 0)
         blocksPerPage_ = 1;
 }
@@ -24,7 +29,7 @@ bool FixedPool::grow() noexcept
     // Push the page's blocks so the first allocation is the lowest address.
     for (std::size_t i = blocksPerPage_; i-- > 0;)
     {
-        auto* block = reinterpret_cast<FreeBlock*>(page + i * spec_.blockSize);
+        auto* block = reinterpret_cast<FreeBlock*>(page + i * stride_);
         block->next = freeHead_;
         freeHead_ = block;
         ++freeCount_;
@@ -80,7 +85,10 @@ PooledAllocator::~PooledAllocator()
 
 std::size_t PooledAllocator::round_size(std::size_t bytes) noexcept
 {
-    // MemoryManager::Allocate: an eight-byte multiple is kept, anything else is rounded up to four.
+    // MemoryManager::Allocate: anything up to 8 is raised to 8, an eight-byte multiple is kept, and the rest is
+    // rounded up to four.
+    if (bytes <= 8)
+        return 8;
     return (bytes & 7u) == 0 ? bytes : (bytes + 3u) & ~std::size_t{3};
 }
 
@@ -89,23 +97,43 @@ FixedPool* PooledAllocator::pool_for(std::size_t bytes) noexcept
     const auto rounded = round_size(bytes);
     if (rounded > kLargestPooledSize)
         return nullptr;
-    return by_size_[rounded / 4];
+
+    // The fast path MemoryManager::Allocate takes first: an exact entry in the size table.
+    if (FixedPool* exact = by_size_[rounded / 4])
+        return exact;
+
+    // MemoryPool::GetPoolForSize (0x00aa4960): round to 16, then (below 300 only) stop; between 300 and 512 try 32 as
+    // well; between 512 and 576 use the 576-byte pool. Above that there is no pool.
+    auto at = [this](std::size_t size) -> FixedPool* {
+        return size <= kLargestPooledSize ? by_size_[size / 4] : nullptr;
+    };
+    if (rounded < 0x12c)
+        return at((rounded + 15) & ~std::size_t{15});
+    if (rounded < 0x200)
+    {
+        if (FixedPool* first = at((rounded + 15) & ~std::size_t{15}))
+            return first;
+        return at((rounded + 0x1f) & ~std::size_t{0x1f});
+    }
+    if (rounded < 0x240)
+        return at(576);
+    return nullptr;
 }
 
 void* PooledAllocator::allocate(std::size_t bytes) noexcept
 {
-    const auto rounded = round_size(bytes);
-    if (auto* pool = rounded <= kLargestPooledSize ? by_size_[rounded / 4] : nullptr)
+    if (FixedPool* pool = pool_for(bytes))
         return pool->allocate();
-    return heap_.allocate(rounded);
+    return heap_.allocate(round_size(bytes));
 }
 
 bool PooledAllocator::deallocate(void* memory) noexcept
 {
     if (!memory)
         return false;
-    if (from_pool(memory))
-        return pool_for(size_of(memory))->release(memory);
+    for (auto* pool : pools_)
+        if (pool->owns(memory))
+            return pool->release(memory);
     return heap_.deallocate(memory);
 }
 

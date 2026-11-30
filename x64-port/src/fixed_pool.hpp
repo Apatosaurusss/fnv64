@@ -51,7 +51,10 @@ public:
     bool release(void* block) noexcept;
 
     bool owns(const void* block) const noexcept;
+    // The charged size, which is the reference's block size.
     std::uint32_t block_size() const noexcept { return spec_.blockSize; }
+    // On x64 the carving stride is rounded up to the free-list link width (8), so a 12-byte block occupies 16.
+    std::size_t block_stride() const noexcept { return stride_; }
     std::size_t blocks_per_page() const noexcept { return blocksPerPage_; }
     std::size_t committed_pages() const noexcept { return committedPages_; }
     std::size_t block_capacity() const noexcept { return committedPages_ * blocksPerPage_; }
@@ -63,19 +66,22 @@ private:
         FreeBlock* next;
     };
 
+    static constexpr std::size_t kAlignment = 8;   // the width of a free-list link on x64
+
     bool grow() noexcept;
 
     PoolSpec spec_;
     VirtualPages pages_;
+    std::size_t stride_ = 0;
     std::size_t blocksPerPage_ = 0;
     std::size_t committedPages_ = 0;
     std::size_t freeCount_ = 0;
     FreeBlock* freeHead_ = nullptr;
 };
 
-// Routes a request exactly as MemoryManager::Allocate does: round to four bytes, then use the pool for that size if
-// one exists, otherwise fall back. The fallback is the port's own (a header-carrying block from the CRT heap) because
-// the engine's heaps are not ported yet; it keeps the routing contract testable on its own.
+// Routes a request as MemoryManager::Allocate does: round to four bytes, take an exact pool if the table has one, then
+// try MemoryPool::GetPoolForSize (0x00aa4960) — round to 16, then 32 between 300 and 512, and the 576-byte pool between
+// 512 and 576. Anything left falls to HeapArena.
 class PooledAllocator
 {
 public:
