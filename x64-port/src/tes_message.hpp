@@ -8,6 +8,8 @@
 #include "form_base.hpp"
 #include "tes_object_stat.hpp"   // BoundVolume / OBND, shared with STAT
 
+class FormRegistry;
+
 // BGSMessage (form type 98, record MESG).
 //
 // Reference shape: TESForm, TESFullName, TESDescription, pIcon, ButtonList, iFlags and iDisplayTime; the factory table
@@ -59,6 +61,11 @@ struct MessageFields
     std::string error;
 };
 
+struct MessageIconResolution
+{
+    bool missing = false;
+};
+
 // Decodes EDID, OBND, DESC, FULL, INAM, DNAM, TNAM, ITXT and the per-button embedded-script chunks. CTAD and every
 // other tag are skipped.
 MessageFields decode_message(const std::uint8_t* payload, std::size_t size);
@@ -82,6 +89,8 @@ public:
     bool is_auto_display() const noexcept { return (flags_ & 0x02) != 0; }
     std::uint32_t display_time() const noexcept { return displayTime_; }
     const std::vector<MessageMenuItem>& menu_items() const noexcept { return menuItems_; }
+    // Port of the INAM icon reference part of InitItem; button-condition fixups remain unported.
+    MessageIconResolution resolve_icon_reference(const FormRegistry& registry);
 
 private:
     std::string editorId_;

@@ -1,4 +1,7 @@
 #include "form_factory.hpp"
+#include "form_registry.hpp"
+#include "tes_grass.hpp"
+#include "tes_menu_icon.hpp"
 #include "tes_message.hpp"
 #include "test_support.hpp"
 
@@ -6,6 +9,7 @@
 #include <cstring>
 #include <new>
 #include <string>
+#include <utility>
 #include <vector>
 
 namespace
@@ -48,6 +52,21 @@ std::vector<std::uint8_t> obnd(std::int16_t minX, std::int16_t minY, std::int16_
     for (const auto value : {minX, minY, minZ, maxX, maxY, maxZ})
         put_u16(data, static_cast<std::uint16_t>(value));
     return data;
+}
+
+FormBase* make_test_icon(void* memory, void*)
+{
+    return new (memory) BGSMenuIcon();
+}
+
+FormBase* make_test_grass(void* memory, void*)
+{
+    return new (memory) TESGrass();
+}
+
+FormBase* make_test_message(void* memory, void* user)
+{
+    return new (memory) BGSMessage(std::move(*static_cast<MessageFields*>(user)));
 }
 } // namespace
 
@@ -205,4 +224,43 @@ TEST_CASE(message_factory_refuses_a_malformed_record)
     const char* error = nullptr;
     CHECK(construct_form(98, memory, payload.data(), payload.size(), &error) == nullptr);
     CHECK(error != nullptr);
+}
+
+TEST_CASE(message_icon_reference_uses_checked_form_id_lookup)
+{
+    PooledAllocator allocator;
+    FormRegistry registry(allocator);
+    constexpr FormId iconId = 0x01000100u;
+    constexpr FormId wrongTypeId = 0x01000200u;
+    constexpr FormId validMessageId = 0x01000300u;
+    constexpr FormId invalidMessageId = 0x01000400u;
+    const auto iconHandle = registry.create(iconId, BGSMenuIcon::kFormType, 0, sizeof(BGSMenuIcon), &make_test_icon,
+                                              nullptr);
+    const auto wrongTypeHandle = registry.create(wrongTypeId, TESGrass::kFormType, 0, sizeof(TESGrass),
+                                                  &make_test_grass, nullptr);
+    MessageFields validFields;
+    validFields.icon = iconId;
+    const auto validHandle = registry.create(validMessageId, BGSMessage::kFormType, 0, sizeof(BGSMessage),
+                                              &make_test_message, &validFields);
+    MessageFields invalidFields;
+    invalidFields.icon = wrongTypeId;
+    const auto invalidHandle = registry.create(invalidMessageId, BGSMessage::kFormType, 0, sizeof(BGSMessage),
+                                                &make_test_message, &invalidFields);
+    CHECK(iconHandle != kInvalidHandle);
+    CHECK(wrongTypeHandle != kInvalidHandle);
+    CHECK(validHandle != kInvalidHandle);
+    CHECK(invalidHandle != kInvalidHandle);
+
+    auto* validMessage = registry.find_as<BGSMessage>(validMessageId);
+    CHECK(!validMessage->resolve_icon_reference(registry).missing);
+    CHECK_EQ(validMessage->icon(), iconId);
+    auto* invalidMessage = registry.find_as<BGSMessage>(invalidMessageId);
+    CHECK(invalidMessage->resolve_icon_reference(registry).missing);
+    CHECK_EQ(invalidMessage->icon(), 0u);
+    CHECK(!invalidMessage->resolve_icon_reference(registry).missing);
+
+    CHECK(registry.destroy(invalidHandle));
+    CHECK(registry.destroy(validHandle));
+    CHECK(registry.destroy(wrongTypeHandle));
+    CHECK(registry.destroy(iconHandle));
 }

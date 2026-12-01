@@ -6,7 +6,9 @@
 #include <utility>
 
 #include "form_factory.hpp"
+#include "form_registry.hpp"
 #include "plugin_header.hpp"
+#include "tes_menu_icon.hpp"
 
 namespace
 {
@@ -63,6 +65,16 @@ BGSMessage::BGSMessage(MessageFields fields)
       displayTime_(fields.displayTime), menuItems_(std::move(fields.menuItems))
 {
     set_form_type(kFormType);
+}
+
+MessageIconResolution BGSMessage::resolve_icon_reference(const FormRegistry& registry)
+{
+    if (icon_ == 0)
+        return {};
+    if (registry.find_as<BGSMenuIcon>(icon_))
+        return {};
+    icon_ = 0;
+    return {true};
 }
 
 MessageFields decode_message(const std::uint8_t* payload, std::size_t size)

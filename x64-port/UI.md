@@ -1,5 +1,9 @@
 # Interface: tiles, menus, input
 
+`BGSMessage::resolve_icon_reference` ports the icon-only part of `InitItem`: the INAM FormID resolves as `BGSMenuIcon`
+through `FormRegistry`, and a missing or wrong-type form clears the reference. Button-condition initialization remains
+unported; callers must remap plugin IDs to the active load order first.
+
 `src/bsmenu` (32 units, 335 functions, 137,767 bytes) plus `src/fallout/interface` (88 units, 2,365 functions, 979,997
 bytes) is **1.12 MB — the largest subsystem in the tree**, larger than Havok's user-facing code.
 
