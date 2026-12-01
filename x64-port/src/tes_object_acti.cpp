@@ -6,7 +6,10 @@
 #include <utility>
 
 #include "form_factory.hpp"
+#include "form_registry.hpp"
 #include "plugin_header.hpp"
+#include "tes_sound.hpp"
+#include "tes_water_form.hpp"
 
 namespace
 {
@@ -55,6 +58,24 @@ TESObjectACTI::TESObjectACTI(ActiFields fields)
       activationPrompt_(std::move(fields.activationPrompt))
 {
     set_form_type(kFormType);
+}
+
+ActiReferenceResolution TESObjectACTI::resolve_sound_and_water_references(const FormRegistry& registry)
+{
+    ActiReferenceResolution result;
+    FormId* sounds[] = {&loopingSound_, &activateSound_, &radioTemplate_};
+    for (auto* id : sounds)
+        if (*id != 0 && registry.find_as<TESSound>(*id) == nullptr)
+        {
+            *id = 0;
+            ++result.missingSounds;
+        }
+    if (waterForm_ != 0 && registry.find_as<TESWaterForm>(waterForm_) == nullptr)
+    {
+        waterForm_ = 0;
+        ++result.missingWaterForms;
+    }
+    return result;
 }
 
 ActiFields decode_acti(const std::uint8_t* payload, std::size_t size)
