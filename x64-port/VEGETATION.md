@@ -6,6 +6,11 @@
 
 ## Forms
 
+The x64 `TESLandTexture::init_item` keeps `TNAM` and `GNAM` as 32-bit FormIDs until lookup. It filters missing or
+wrong-type grass forms, clears a missing texture-set reference, disables specular on a resolved texture set, and sets
+the initialized bit through `FormRegistry`. This replaces the reference's integer-to-pointer staging with typed x64
+lookups; callers must remap those FormIDs to the active load order first.
+
 | Form | Type | Size | Serialized data |
 | --- | ---: | ---: | --- |
 | `TESObjectTREE` | 0x25 | 0x94 | seed array +0x5c, `TreeRecordData` +0x6c (32 bytes), billboard size +0x8c |

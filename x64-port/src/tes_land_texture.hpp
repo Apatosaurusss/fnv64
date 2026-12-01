@@ -9,6 +9,10 @@
 #include "form_store.hpp"
 #include "form_type.hpp"
 
+class FormRegistry;
+class TESGrass;
+class TESTextureSet;
+
 // TESLandTexture (form type 18, LTEX), the landscape texture record.
 //
 // Reference shape: TESForm + BGSTextureSet* pTextureSet at +0x18, TextureParameterBlock HavokData at +0x1c (three
@@ -65,6 +69,14 @@ struct LandTextureFields
     std::string error;
 };
 
+struct LandTextureInitResult
+{
+    std::size_t removedGrass = 0;
+    bool missingTextureSet = false;
+    bool alreadyInitialized = false;
+    std::string error;
+};
+
 // Load's switch: EDID, OBND, TNAM, HNAM, SNAM and GNAM. Unknown tags are ignored. A short fixed chunk copies its
 // leading bytes and leaves the destination's seeded tail; broken framing sets error.
 LandTextureFields decode_land_texture(const std::uint8_t* payload, std::size_t size);
@@ -89,6 +101,8 @@ public:
     const LandTextureHavokData& havok() const noexcept { return havok_; }
     std::uint8_t specular_exponent() const noexcept { return specularExponent_; }
     const std::vector<FormId>& grass() const noexcept { return grass_; }
+    // InitItem fixups use stable IDs and checked registry lookups, never integer-cast pointers.
+    LandTextureInitResult init_item(FormRegistry& registry);
 
 private:
     std::string editorId_;

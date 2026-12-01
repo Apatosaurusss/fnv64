@@ -1,5 +1,8 @@
 #include "form_factory.hpp"
+#include "form_registry.hpp"
+#include "tes_grass.hpp"
 #include "tes_land_texture.hpp"
+#include "tes_texture_set.hpp"
 #include "test_support.hpp"
 
 #include <cstddef>
@@ -35,6 +38,27 @@ std::vector<std::uint8_t> form_id_bytes(std::uint32_t value)
     for (int i = 0; i < 4; ++i)
         out.push_back(static_cast<std::uint8_t>((value >> (8 * i)) & 0xff));
     return out;
+}
+
+FormBase* make_test_grass(void* memory, void*)
+{
+    return new (memory) TESGrass();
+}
+
+FormBase* make_test_texture_set(void* memory, void*)
+{
+    return new (memory) TESTextureSet();
+}
+
+struct LandTextureJob
+{
+    LandTextureFields fields;
+};
+
+FormBase* make_test_land_texture(void* memory, void* user)
+{
+    auto* job = static_cast<LandTextureJob*>(user);
+    return new (memory) TESLandTexture(std::move(job->fields));
 }
 } // namespace
 
@@ -218,4 +242,74 @@ TEST_CASE(land_texture_factory_refuses_a_malformed_record)
     CHECK(construct_form(18, memory, payload.data(), payload.size(), &error) == nullptr);
     CHECK(error != nullptr);
     CHECK(!std::string(error).empty());
+}
+
+TEST_CASE(land_texture_init_resolves_form_ids_without_pointer_casts)
+{
+    PooledAllocator allocator;
+    FormRegistry registry(allocator);
+    constexpr FormId textureSetId = 0x01000100u;
+    constexpr FormId grassId = 0x01000200u;
+    constexpr FormId landTextureId = 0x01000300u;
+
+    const auto textureHandle = registry.create(textureSetId, TESTextureSet::kFormType, 0,
+                                                sizeof(TESTextureSet), &make_test_texture_set, nullptr);
+    const auto grassHandle = registry.create(grassId, TESGrass::kFormType, 0, sizeof(TESGrass), &make_test_grass,
+                                              nullptr);
+    CHECK(textureHandle != kInvalidHandle);
+    CHECK(grassHandle != kInvalidHandle);
+
+    LandTextureJob job;
+    job.fields.textureSet = textureSetId;
+    job.fields.grass = {grassId, 0x0100ffffu, grassId};
+    const auto landHandle = registry.create(landTextureId, TESLandTexture::kFormType, 0,
+                                             sizeof(TESLandTexture), &make_test_land_texture, &job);
+    CHECK(landHandle != kInvalidHandle);
+
+    auto* landTexture = registry.find_as<TESLandTexture>(landTextureId);
+    auto* textureSet = registry.find_as<TESTextureSet>(textureSetId);
+    CHECK(landTexture != nullptr);
+    CHECK(textureSet != nullptr);
+    const auto initialized = landTexture->init_item(registry);
+    CHECK(initialized.error.empty());
+    CHECK_EQ(initialized.removedGrass, 1u);
+    CHECK(!initialized.missingTextureSet);
+    CHECK_EQ(landTexture->grass().size(), 2u);
+    CHECK_EQ(landTexture->grass()[0], grassId);
+    CHECK_EQ(landTexture->grass()[1], grassId);
+    CHECK_EQ(landTexture->texture_set(), textureSetId);
+    CHECK(!textureSet->has_specular());
+    CHECK((landTexture->form_flags() & 0x8u) != 0);
+    CHECK(registry.matches_index(landHandle));
+
+    const auto repeated = landTexture->init_item(registry);
+    CHECK(repeated.alreadyInitialized);
+    CHECK_EQ(repeated.removedGrass, 0u);
+
+    CHECK(registry.destroy(landHandle));
+    CHECK(registry.destroy(grassHandle));
+    CHECK(registry.destroy(textureHandle));
+}
+
+TEST_CASE(land_texture_init_clears_wrong_type_texture_set_reference)
+{
+    PooledAllocator allocator;
+    FormRegistry registry(allocator);
+    constexpr FormId wrongTypeId = 0x01000100u;
+    constexpr FormId landTextureId = 0x01000300u;
+    const auto wrongType = registry.create(wrongTypeId, TESGrass::kFormType, 0, sizeof(TESGrass), &make_test_grass,
+                                             nullptr);
+    LandTextureJob job;
+    job.fields.textureSet = wrongTypeId;
+    const auto landHandle = registry.create(landTextureId, TESLandTexture::kFormType, 0,
+                                             sizeof(TESLandTexture), &make_test_land_texture, &job);
+    CHECK(wrongType != kInvalidHandle);
+    CHECK(landHandle != kInvalidHandle);
+    auto* landTexture = registry.find_as<TESLandTexture>(landTextureId);
+    const auto initialized = landTexture->init_item(registry);
+    CHECK(initialized.error.empty());
+    CHECK(initialized.missingTextureSet);
+    CHECK_EQ(landTexture->texture_set(), 0u);
+    CHECK(registry.destroy(landHandle));
+    CHECK(registry.destroy(wrongType));
 }

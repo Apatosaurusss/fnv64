@@ -1,12 +1,17 @@
 #include "tes_land_texture.hpp"
 
+#include <algorithm>
 #include <cstring>
 #include <new>
 #include <string_view>
 #include <utility>
 
 #include "form_factory.hpp"
+#include "form_flags.hpp"
+#include "form_registry.hpp"
 #include "plugin_header.hpp"
+#include "tes_grass.hpp"
+#include "tes_texture_set.hpp"
 
 namespace
 {
@@ -42,6 +47,52 @@ TESLandTexture::TESLandTexture(LandTextureFields fields)
       specularExponent_(fields.specularExponent), grass_(std::move(fields.grass))
 {
     set_form_type(kFormType);
+}
+
+LandTextureInitResult TESLandTexture::init_item(FormRegistry& registry)
+{
+    LandTextureInitResult result;
+    if (form_flags::has(form_flags(), form_flags::Flag::Initialized))
+    {
+        result.alreadyInitialized = true;
+        return result;
+    }
+    if (const auto handle = registry.handle_of(form_id()); handle && registry.get(*handle) != this)
+    {
+        result.error = "LTEX FormID resolves to a different live object";
+        return result;
+    }
+
+    const auto originalGrassCount = grass_.size();
+    grass_.erase(std::remove_if(grass_.begin(), grass_.end(), [&registry](FormId id) {
+                     return registry.find_as<TESGrass>(id) == nullptr;
+                 }),
+                 grass_.end());
+    result.removedGrass = originalGrassCount - grass_.size();
+
+    if (textureSet_ != 0)
+    {
+        if (auto* textureSet = registry.find_as<TESTextureSet>(textureSet_))
+            textureSet->set_has_specular(false);
+        else
+        {
+            textureSet_ = 0;
+            result.missingTextureSet = true;
+        }
+    }
+
+    const auto initializedFlags = form_flags() | form_flags::bit(form_flags::Flag::Initialized);
+    if (const auto handle = registry.handle_of(form_id()))
+    {
+        if (!registry.set_flags(*handle, initializedFlags))
+        {
+            result.error = "LTEX initialization flag could not be synchronized with the registry";
+            return result;
+        }
+    }
+    else
+        set_form_flags(initializedFlags);
+    return result;
 }
 
 LandTextureFields decode_land_texture(const std::uint8_t* payload, std::size_t size)

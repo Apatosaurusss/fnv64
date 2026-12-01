@@ -113,6 +113,14 @@ public:
     // Out-of-range slots return an empty string rather than reading past the array.
     const std::string& texture(std::size_t slot) const noexcept;
     std::uint16_t flags() const noexcept { return flags_; }
+    bool has_specular() const noexcept { return (flags_ & 1u) == 0; }
+    void set_has_specular(bool enabled) noexcept
+    {
+        if (enabled)
+            flags_ &= static_cast<std::uint16_t>(~1u);
+        else
+            flags_ |= 1u;
+    }
     const TextureSetDecalData& decal() const noexcept { return decal_; }
     bool has_decal() const noexcept { return hasDecal_; }
 
