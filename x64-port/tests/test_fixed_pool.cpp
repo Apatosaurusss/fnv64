@@ -56,13 +56,17 @@ TEST_CASE(fixed_pool_reuses_the_last_freed_block)
     CHECK(first != nullptr);
     CHECK(second != nullptr);
     CHECK(first != second);
+    CHECK(pool.is_allocated(first));
     CHECK_EQ(reinterpret_cast<std::uintptr_t>(first) % 16, 0u);
     // The blocks are usable as memory, not just as links.
     *static_cast<std::uint64_t*>(second) = 0x1122334455667788ull;
     CHECK_EQ(*static_cast<std::uint64_t*>(second), 0x1122334455667788ull);
 
     CHECK(pool.release(first));
+    CHECK_EQ(pool.release(first), false);  // duplicate frees cannot link the same block twice
+    CHECK_EQ(pool.is_allocated(first), false);
     CHECK_EQ(pool.allocate(), first);
+    CHECK(pool.is_allocated(first));
     CHECK_EQ(pool.blocks_in_use(), 2u);
 }
 
@@ -101,6 +105,8 @@ TEST_CASE(fixed_pool_rejects_a_pointer_it_does_not_own)
     auto* block = pool.allocate();
     CHECK(pool.owns(block));
     CHECK(pool.owns(static_cast<char*>(block) + 31));
+    CHECK_EQ(pool.release(static_cast<char*>(block) + 31), false);
+    CHECK(pool.release(block));
 }
 
 TEST_CASE(pooled_allocator_rounds_like_the_engine)
@@ -169,6 +175,7 @@ TEST_CASE(pooled_allocator_routes_a_request_to_the_matching_pool)
     CHECK(allocator.deallocate(rounded));
     CHECK(allocator.deallocate(unpooled));
     CHECK(allocator.deallocate(largest));
+    CHECK_EQ(allocator.size_of(twelve), 0u);
 }
 
 TEST_CASE(pooled_allocator_spills_to_the_heap_when_a_pool_budget_is_spent)

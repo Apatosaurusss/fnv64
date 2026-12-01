@@ -151,6 +151,22 @@ TEST_CASE(heap_arena_rejects_a_pointer_it_does_not_own)
     CHECK(heap.check_chain());
 }
 
+TEST_CASE(heap_arena_rejects_interior_and_stale_payload_pointers)
+{
+    HeapArena heap(64 * 1024, 4096);
+    auto* block = static_cast<std::uint8_t*>(heap.allocate(32));
+    CHECK(block != nullptr);
+    CHECK(heap.owns(block + 1));  // inside reserved heap range, but not an allocation start
+    CHECK_EQ(heap.deallocate(block + 1), false);
+    CHECK_EQ(heap.size_of(block + 1), 0u);
+    CHECK_EQ(heap.size_of(block), 32u);
+    CHECK(heap.check_chain());
+
+    CHECK(heap.deallocate(block));
+    CHECK_EQ(heap.size_of(block), 0u);
+    CHECK(heap.check_chain());
+}
+
 TEST_CASE(heap_arena_survives_a_random_workload)
 {
     HeapArena heap(64 * 1024 * 1024, 64 * 1024);

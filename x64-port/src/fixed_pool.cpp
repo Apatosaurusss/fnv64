@@ -2,7 +2,7 @@
 
 #include <limits>
 
-FixedPool::FixedPool(PoolSpec spec) noexcept
+FixedPool::FixedPool(PoolSpec spec)
     : spec_(spec), pages_(spec.reserveBytes)
 {
     // The reference carves at the block size because a free-list link is 4 bytes there. On x64 the link is 8 bytes, so
@@ -15,6 +15,10 @@ FixedPool::FixedPool(PoolSpec spec) noexcept
     blocksPerPage_ = pages_.page_size() / stride_;
     if (blocksPerPage_ == 0)
         blocksPerPage_ = 1;
+
+    const std::size_t reservedPages = pages_.page_size() ? pages_.capacity() / pages_.page_size() : 0;
+    const std::size_t reservedBlocks = reservedPages * blocksPerPage_;
+    allocatedBits_.resize((reservedBlocks + 63) / 64);
 }
 
 FixedPool::~FixedPool() = default;
@@ -47,13 +51,37 @@ void* FixedPool::allocate() noexcept
     FreeBlock* block = freeHead_;
     freeHead_ = block->next;
     --freeCount_;
+    std::size_t index = 0;
+    if (!slot_index(block, index))
+    {
+        block->next = freeHead_;
+        freeHead_ = block;
+        ++freeCount_;
+        return nullptr;
+    }
+    const auto bit = std::uint64_t{1} << (index % 64);
+    auto& word = allocatedBits_[index / 64];
+    if (word & bit)
+    {
+        block->next = freeHead_;
+        freeHead_ = block;
+        ++freeCount_;
+        return nullptr;
+    }
+    word |= bit;
     return block;
 }
 
 bool FixedPool::release(void* block) noexcept
 {
-    if (!owns(block))
+    std::size_t index = 0;
+    if (!slot_index(block, index))
         return false;
+    const auto bit = std::uint64_t{1} << (index % 64);
+    auto& word = allocatedBits_[index / 64];
+    if ((word & bit) == 0)
+        return false;
+    word &= ~bit;
     auto* node = static_cast<FreeBlock*>(block);
     node->next = freeHead_;
     freeHead_ = node;
@@ -63,11 +91,36 @@ bool FixedPool::release(void* block) noexcept
 
 bool FixedPool::owns(const void* block) const noexcept
 {
-    if (!block)
+    if (!block || !pages_.base())
         return false;
-    const auto* bytes = static_cast<const std::byte*>(block);
+    const auto base = reinterpret_cast<std::uintptr_t>(pages_.base());
+    const auto address = reinterpret_cast<std::uintptr_t>(block);
+    if (address < base)
+        return false;
     // Pages are committed in order from the base, so the committed range is contiguous.
-    return bytes >= pages_.base() && bytes < pages_.base() + committedPages_ * pages_.page_size();
+    return address - base < committedPages_ * pages_.page_size();
+}
+
+bool FixedPool::slot_index(const void* block, std::size_t& index) const noexcept
+{
+    if (!owns(block) || stride_ == 0 || pages_.page_size() == 0)
+        return false;
+    const auto base = reinterpret_cast<std::uintptr_t>(pages_.base());
+    const auto address = reinterpret_cast<std::uintptr_t>(block);
+    const auto offset = address - base;
+    const auto pageOffset = offset % pages_.page_size();
+    if (pageOffset >= blocksPerPage_ * stride_ || pageOffset % stride_ != 0)
+        return false;
+    index = (offset / pages_.page_size()) * blocksPerPage_ + pageOffset / stride_;
+    return index / 64 < allocatedBits_.size();
+}
+
+bool FixedPool::is_allocated(const void* block) const noexcept
+{
+    std::size_t index = 0;
+    if (!slot_index(block, index))
+        return false;
+    return (allocatedBits_[index / 64] & (std::uint64_t{1} << (index % 64))) != 0;
 }
 
 PooledAllocator::PooledAllocator() : PooledAllocator(kPoolSpecs, kPoolCount) {}
@@ -171,6 +224,6 @@ std::size_t PooledAllocator::size_of(const void* memory) const noexcept
         return 0;
     for (const auto* pool : pools_)
         if (pool->owns(memory))
-            return pool->block_size();
+            return pool->is_allocated(memory) ? pool->block_size() : 0;
     return heap_.size_of(memory);
 }
