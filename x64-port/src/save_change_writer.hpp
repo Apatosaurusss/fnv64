@@ -6,6 +6,8 @@
 #include <string_view>
 #include <vector>
 
+class SaveNumericIdMap;
+
 // Emitters for the change-form records of the first ported base-object types. A record has the BGSSaveLoadFormHeader
 // shape (9 bytes: packed 24-bit FormID table index, little-endian change flags, size-kind/type byte, version) followed
 // by a width-prefixed payload length and the payload itself. Every payload field ends with the 0x7C separator, and the
@@ -56,6 +58,12 @@ struct SaveChangeSection
 // Null -> 0. A save-created 0xFFxxxxxx with a low 24-bit value below 0x800000 -> 0x800000 | value. Otherwise the first
 // 1-based index of formId in the saved table, scanning at most 0x7fffff entries; nothing when it is absent.
 std::optional<std::uint32_t> resolve_save_ref(const std::vector<std::uint32_t>& table, std::uint32_t formId);
+
+// Port of BGSNumericIDIndex::SetNumericID: map (or pass through) the FormID, mark 0xFF-prefixed IDs as created,
+// and return the low 24 bits written big-endian into a change-form header. `formIdExists` comes from the caller's
+// x64 data-handler lookup.
+std::optional<std::uint32_t> resolve_save_numeric_ref(SaveNumericIdMap& ids, std::uint32_t formId,
+                                                       bool formIdExists);
 
 // Appends one record for each entry the masked writer accepts, then rewrites the location block: +0x0c = sectionStart,
 // +0x10 = section end, +0x1c = emitted count, with +0x00/+0x04 shifted by the size delta. A writer that reports nothing

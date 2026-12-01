@@ -95,12 +95,12 @@ order index. `GetFormID` (`0x00846d20`) applies the same direct-ID check, then l
 registers FormID zero first. `BGSNumericIDIndex::SetNumericID` (`0x00853570`, `bgssaveloadstructs.cpp`) packs that result
 into the three-byte reference and sets `0x800000` when its high byte is `0xFF`.
 
-`x64-port/src/save_index.cpp` now models the direct-ID and mapped-index behavior in `SaveNumericIdMap`, with
-`FormIDExists` supplied explicitly instead of reading a 32-bit global. Tests cover the zero sentinel, stable repeated
-IDs, direct FormID pass-through, inverse lookup, and reset. This model is not yet wired to a live x64 data-handler or
-full save-game writer; `pack_save_ref` is only the lower-level three-byte encoding helper, and
-`resolve_save_ref` assembles a table-backed diagnostic save section. Do not treat those tools as proof of complete
-save compatibility.
+`x64-port/src/save_index.cpp` models direct-ID and mapped-index behavior in `SaveNumericIdMap`, with `FormIDExists`
+supplied explicitly instead of reading a 32-bit global. `resolve_save_numeric_ref` applies the reference's created-ID
+marker and returns the low 24-bit header value. Tests cover the zero sentinel, stable repeated IDs, direct FormID
+pass-through, inverse lookup, reset and three-byte encoding. This is not yet wired to a live x64 data-handler or full
+save-game walk; `resolve_save_ref` remains a separate table-backed diagnostic save helper. Do not treat these tools as
+proof of complete save compatibility.
 
 **`SetForm`'s binding remains unreliable.** `units.json` binds it to `0x007037c0`, an address also used by an unrelated
 UI function. Per `ALIASES.md`, that is a case for the probe, not for a port.

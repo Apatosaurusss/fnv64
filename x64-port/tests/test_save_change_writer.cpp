@@ -273,6 +273,20 @@ TEST_CASE(save_ref_resolution_covers_null_table_created_and_absent)
     CHECK(resolve_save_ref(overflowLocal, 0xff800001u) == 1u);
 }
 
+TEST_CASE(save_numeric_reference_matches_three_byte_set_numeric_id)
+{
+    SaveNumericIdMap ids;
+    CHECK_EQ(resolve_save_numeric_ref(ids, 0, false).value(), 0u);
+
+    // Unknown IDs receive stable map indices; existing IDs pass through then serialize their low 24 bits.
+    CHECK_EQ(resolve_save_numeric_ref(ids, 0x02001234u, false).value(), 1u);
+    CHECK_EQ(resolve_save_numeric_ref(ids, 0x02001234u, false).value(), 1u);
+    CHECK_EQ(resolve_save_numeric_ref(ids, 0x03005678u, true).value(), 0x005678u);
+
+    // Existing save-created forms carry the reference's 0x800000 marker after SetNumericID.
+    CHECK_EQ(resolve_save_numeric_ref(ids, 0xff000123u, true).value(), 0x800123u);
+}
+
 TEST_CASE(save_ref_resolution_stops_at_the_23_bit_table_index_boundary)
 {
     std::vector<std::uint32_t> table;

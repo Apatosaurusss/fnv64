@@ -1,5 +1,6 @@
 #include "save_change_writer.hpp"
 
+#include "save_index.hpp"
 #include "save_form_type.hpp"
 
 #include <algorithm>
@@ -157,6 +158,20 @@ std::optional<std::uint32_t> resolve_save_ref(const std::vector<std::uint32_t>& 
         if (table[i] == formId)
             return static_cast<std::uint32_t>(i + 1);
     return std::nullopt;
+}
+
+std::optional<std::uint32_t> resolve_save_numeric_ref(SaveNumericIdMap& ids, std::uint32_t formId,
+                                                       bool formIdExists)
+{
+    const auto numericId = ids.add_form_id(formId, formIdExists);
+    if (!numericId)
+        return std::nullopt;
+
+    // BGSNumericIDIndex::SetNumericID (0x00853570) marks an FF file index before writing exactly three bytes.
+    auto packed = *numericId;
+    if ((packed >> 24) == 0xffu)
+        packed |= 0x00800000u;
+    return packed & 0x00ffffffu;
 }
 
 bool assemble_save_change_section(SaveChangeSection& section, std::uint32_t sectionStart,
