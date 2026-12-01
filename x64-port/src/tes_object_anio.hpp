@@ -7,6 +7,8 @@
 #include "form_base.hpp"
 #include "tes_object_stat.hpp"   // BoundVolume, shared with STAT/ACTI
 
+class FormRegistry;
+
 // TESObjectANIO (form type 77, 0x4d): an animated object, a model paired with an idle animation.
 //
 // Reference shape: TESForm then TESModelTextureSwap, plus one member; the reference asserts 0x3c, which is
@@ -35,6 +37,11 @@ struct AnioFields
 // case. A fixed-size chunk shorter than its reader is an error rather than a default.
 AnioFields decode_anio(const std::uint8_t* payload, std::size_t size);
 
+struct AnioReferenceResolution
+{
+    bool missingIdleAnimation = false;
+};
+
 class TESObjectANIO : public FormBase
 {
 public:
@@ -47,6 +54,8 @@ public:
     const BoundVolume& bounds() const noexcept { return bounds_; }
     const std::string& full_name() const noexcept { return fullName_; }
     FormId idle_anim() const noexcept { return idleAnim_; }
+    // FormID lookup fragment of InitItem; model texture-swap initialization is still separate.
+    AnioReferenceResolution resolve_idle_anim_reference(const FormRegistry& registry);
 
 private:
     std::string model_;

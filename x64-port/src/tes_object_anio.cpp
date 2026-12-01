@@ -6,6 +6,7 @@
 #include <utility>
 
 #include "form_factory.hpp"
+#include "form_registry.hpp"
 #include "plugin_header.hpp"
 
 namespace
@@ -54,6 +55,17 @@ TESObjectANIO::TESObjectANIO(AnioFields fields)
       idleAnim_(fields.idleAnim)
 {
     set_form_type(kFormType);
+}
+
+AnioReferenceResolution TESObjectANIO::resolve_idle_anim_reference(const FormRegistry& registry)
+{
+    AnioReferenceResolution result;
+    if (idleAnim_ != 0 && registry.find_as<TESObjectANIO>(idleAnim_) == nullptr)
+    {
+        idleAnim_ = 0;
+        result.missingIdleAnimation = true;
+    }
+    return result;
 }
 
 AnioFields decode_anio(const std::uint8_t* payload, std::size_t size)

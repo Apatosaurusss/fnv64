@@ -1,4 +1,6 @@
 #include "form_factory.hpp"
+#include "form_registry.hpp"
+#include "tes_grass.hpp"
 #include "tes_object_anio.hpp"
 #include "test_support.hpp"
 
@@ -6,6 +8,7 @@
 #include <cstring>
 #include <new>
 #include <string>
+#include <utility>
 #include <vector>
 
 namespace
@@ -52,6 +55,16 @@ std::vector<std::uint8_t> obnd(std::int16_t minX, std::int16_t minY, std::int16_
     put_u16(data, static_cast<std::uint16_t>(maxY));
     put_u16(data, static_cast<std::uint16_t>(maxZ));
     return data;
+}
+
+FormBase* make_test_anio(void* memory, void* user)
+{
+    return new (memory) TESObjectANIO(*static_cast<AnioFields*>(user));
+}
+
+FormBase* make_test_grass(void* memory, void*)
+{
+    return new (memory) TESGrass();
 }
 } // namespace
 
@@ -140,4 +153,37 @@ TEST_CASE(anio_constructs_through_the_factory)
     CHECK_EQ(anio->idle_anim(), 0x00022345u);
     CHECK_EQ(anio->bounds().present, false);
     form->~FormBase();
+}
+
+TEST_CASE(anio_idle_animation_reference_uses_typed_form_id_lookup)
+{
+    PooledAllocator allocator;
+    FormRegistry registry(allocator);
+    constexpr FormId validId = 0x01000100u;
+    constexpr FormId invalidId = 0x01000200u;
+    constexpr FormId wrongTypeId = 0x01000300u;
+    AnioFields validFields;
+    validFields.idleAnim = validId;
+    AnioFields invalidFields;
+    invalidFields.idleAnim = wrongTypeId;
+    const auto validHandle = registry.create(validId, TESObjectANIO::kFormType, 0, sizeof(TESObjectANIO), &make_test_anio,
+                                               &validFields);
+    const auto invalidHandle = registry.create(invalidId, TESObjectANIO::kFormType, 0, sizeof(TESObjectANIO), &make_test_anio,
+                                                 &invalidFields);
+    const auto wrongTypeHandle = registry.create(wrongTypeId, TESGrass::kFormType, 0, sizeof(TESGrass), &make_test_grass,
+                                                   nullptr);
+    CHECK(validHandle != kInvalidHandle);
+    CHECK(invalidHandle != kInvalidHandle);
+    CHECK(wrongTypeHandle != kInvalidHandle);
+
+    auto* valid = static_cast<TESObjectANIO*>(registry.get(validHandle));
+    auto* invalid = static_cast<TESObjectANIO*>(registry.get(invalidHandle));
+    CHECK(!valid->resolve_idle_anim_reference(registry).missingIdleAnimation);
+    const auto result = invalid->resolve_idle_anim_reference(registry);
+    CHECK(result.missingIdleAnimation);
+    CHECK_EQ(invalid->idle_anim(), 0u);
+
+    CHECK(registry.destroy(wrongTypeHandle));
+    CHECK(registry.destroy(invalidHandle));
+    CHECK(registry.destroy(validHandle));
 }
