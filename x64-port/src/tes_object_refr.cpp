@@ -27,6 +27,17 @@ float read_f32(const std::uint8_t* data) noexcept
     return value;
 }
 
+std::uint32_t read_chunk_u32(const std::uint8_t* data, std::size_t size) noexcept
+{
+    // ExtraDataList::Load calls ReadChunkInt into zero-initialized locals. GetChunkData copies short chunks into
+    // those locals and, for oversized chunks, copies three bytes then terminates the fourth byte with zero.
+    std::uint8_t bytes[4]{};
+    const std::size_t count = size > sizeof(bytes) ? sizeof(bytes) - 1 : size;
+    if (count != 0)
+        std::memcpy(bytes, data, count);
+    return read_u32(bytes);
+}
+
 std::string read_c_string(const std::uint8_t* data, std::size_t size)
 {
     const auto* text = reinterpret_cast<const char*>(data);
@@ -114,6 +125,17 @@ RefrFields decode_refr(const std::uint8_t* payload, std::size_t size)
                 result.enableParentFlags = data[4];
             }
         }
+        else if (tag == "XOWN")
+        {
+            result.owner = read_chunk_u32(data, field.payloadSize);
+            result.hasOwner = true;
+        }
+        else if (tag == "XRNK")
+        {
+            const auto bits = read_chunk_u32(data, field.payloadSize);
+            std::memcpy(&result.factionRank, &bits, sizeof(bits));
+            result.hasFactionRank = true;
+        }
         // Every other tag is ExtraDataList's (XTEL, XLOC, XOWN, XRGD, XTRG, XPRD, ...), not a reference field.
     }
     return result;
@@ -134,7 +156,8 @@ void TESObjectREFR::normalise(float* position, float* rotation) noexcept
 
 TESObjectREFR::TESObjectREFR(RefrFields fields)
     : bounds_(fields.bounds), base_(fields.base), hasTransform_(fields.hasTransform), scale_(fields.scale),
-      enableParent_(fields.enableParent), enableParentFlags_(fields.enableParentFlags)
+      enableParent_(fields.enableParent), enableParentFlags_(fields.enableParentFlags), owner_(fields.owner),
+      hasOwner_(fields.hasOwner), factionRank_(fields.factionRank), hasFactionRank_(fields.hasFactionRank)
 {
     set_form_type(58);
     for (int axis = 0; axis < 3; ++axis)
@@ -155,6 +178,10 @@ void TESObjectREFR::reset() noexcept
     scale_ = 1.0f;
     enableParent_ = 0;
     enableParentFlags_ = 0;
+    owner_ = 0;
+    hasOwner_ = false;
+    factionRank_ = 0;
+    hasFactionRank_ = false;
 }
 
 void TESObjectREFR::assign(const RefrFields& fields)
@@ -170,6 +197,10 @@ void TESObjectREFR::assign(const RefrFields& fields)
     scale_ = fields.scale;
     enableParent_ = fields.enableParent;
     enableParentFlags_ = fields.enableParentFlags;
+    owner_ = fields.owner;
+    hasOwner_ = fields.hasOwner;
+    factionRank_ = fields.factionRank;
+    hasFactionRank_ = fields.hasFactionRank;
     normalise(position_, rotation_);
 }
 
