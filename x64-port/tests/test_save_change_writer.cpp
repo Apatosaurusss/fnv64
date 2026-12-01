@@ -63,6 +63,24 @@ TEST_CASE(save_change_acti_writes_flags_then_name)
     CHECK(out == expected);
 }
 
+TEST_CASE(save_change_refr_writes_form_flags_then_scale)
+{
+    std::vector<std::uint8_t> out;
+    CHECK(write_refr_change(out, 5, 0x11, 0x11223344u, 1.5f) == SaveChangeWriteResult::Written);
+
+    const std::vector<std::uint8_t> expected{0x00, 0x00, 0x05, 0x11, 0x00, 0x00, 0x00, 0x00, 0x1b, 0x0a,
+                                             0x44, 0x33, 0x22, 0x11, 0x7c, 0x00, 0x00, 0xc0, 0x3f, 0x7c};
+    CHECK(out == expected);
+}
+
+TEST_CASE(save_change_refr_rejects_unported_payload_flags)
+{
+    std::vector<std::uint8_t> out;
+    CHECK(write_refr_change(out, 5, 0, 0, 1.0f) == SaveChangeWriteResult::Omitted);
+    CHECK(write_refr_change(out, 5, 0x20, 0, 1.0f) == SaveChangeWriteResult::Unsupported);
+    CHECK(out.empty());
+}
+
 TEST_CASE(save_change_created_form_sets_high_form_id_bit)
 {
     std::vector<std::uint8_t> out;
@@ -224,6 +242,18 @@ TEST_CASE(save_change_section_hand_bytes_cover_all_four_types)
     CHECK_EQ(get_location_field(section.location, 0x04), 0x34eu);
 }
 
+TEST_CASE(save_change_section_writes_refr_scale_and_flags)
+{
+    auto section = make_section(0x100, 0x100);
+    const std::vector<SaveChangeRecord> records{{0, 9, 0x11, 0x11223344u, 0, {}, 1.5f}};
+    CHECK(assemble_save_change_section(section, 0x100, records));
+    const std::vector<std::uint8_t> expected{0x00, 0x00, 0x09, 0x11, 0x00, 0x00, 0x00, 0x00, 0x1b, 0x0a,
+                                             0x44, 0x33, 0x22, 0x11, 0x7c, 0x00, 0x00, 0xc0, 0x3f, 0x7c};
+    CHECK(section.bytes == expected);
+    CHECK_EQ(section.count, 1u);
+    CHECK_EQ(get_location_field(section.location, 0x10), 0x114u);
+}
+
 TEST_CASE(save_change_section_round_trips_through_the_header_encoder)
 {
     auto section = make_section(0x100, 0x100);
@@ -342,6 +372,14 @@ TEST_CASE(save_change_section_rejects_malformed_blocks_and_records)
         const std::vector<SaveChangeRecord> records{{13, 0, 0x1, 0x8, 0, {}}};
         CHECK(!assemble_save_change_section(section, 0x100, records));
         CHECK(section.error == "Unsupported change-form record type: 13");
+    }
+    {
+        auto section = make_section(0x100, 0x100);
+        const std::vector<SaveChangeRecord> records{{0, 0, 0x20, 0, 0, {}, 1.0f}};
+        CHECK(!assemble_save_change_section(section, 0x100, records));
+        CHECK(section.error == "REFR change flags require an unported payload serializer");
+        CHECK(section.bytes.empty());
+        CHECK_EQ(get_location_field(section.location, 0x10), 0x100u);
     }
     {
         auto section = make_section(0x100, 0x100);

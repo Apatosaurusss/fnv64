@@ -73,5 +73,10 @@ Two things make it tractable now:
 - `save_form_type.hpp` supplies the compact type mapping that the survey called missing; the inverse is `from_enum`.
 - The reader already tracks every offset the writer must emit, including the 110-byte header fields.
 
+The change-form writer now emits the REFR base-form flags (0x1) and scale (0x10) in the reference order, including the
+little-endian float bits and each `|` terminator. It refuses every other REFR change flag until the associated
+extra-data, inventory, or animation payload writer exists; silently dropping one would corrupt a save. The writer is
+still not a full REFR save implementation.
+
 So the order of work is: a **re-emitter** that reproduces existing saves byte for byte; then, once the engine has a live
 form registry, the same writer can serialise a session. The first is a testable milestone; the second needs the game.

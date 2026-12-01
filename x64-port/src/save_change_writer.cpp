@@ -5,6 +5,7 @@
 
 #include <algorithm>
 #include <cstddef>
+#include <cstring>
 #include <string>
 #include <utility>
 
@@ -13,6 +14,8 @@ namespace
 constexpr std::uint8_t kChangeFormFlags = 0x1;
 constexpr std::uint8_t kChangeValue = 0x2;
 constexpr std::uint8_t kChangeFullName = 0x4;
+constexpr std::uint32_t kChangeReferenceScale = 0x10;
+constexpr std::uint32_t kReferenceSupportedFlags = kChangeFormFlags | kChangeReferenceScale;
 
 constexpr std::uint8_t kSeparator = 0x7c;
 constexpr std::uint8_t kChangeFormVersion = 0x1b;
@@ -22,11 +25,13 @@ constexpr std::uint8_t kActiSaveType = 12;
 constexpr std::uint8_t kLighSaveType = 21;
 constexpr std::uint8_t kMiscSaveType = 22;
 constexpr std::uint8_t kStatSaveType = 23;
+constexpr std::uint8_t kRefrSaveType = 0;
 
 static_assert(save_form_type::to_enum(kActiSaveType) == 21, "ACTI compact save type");
 static_assert(save_form_type::to_enum(kLighSaveType) == 30, "LIGH compact save type");
 static_assert(save_form_type::to_enum(kMiscSaveType) == 31, "MISC compact save type");
 static_assert(save_form_type::to_enum(kStatSaveType) == 32, "STAT compact save type");
+static_assert(save_form_type::to_enum(kRefrSaveType) == 58, "REFR compact save type");
 
 void append_u32(std::vector<std::uint8_t>& out, std::uint32_t value)
 {
@@ -142,6 +147,29 @@ bool write_acti_change(std::vector<std::uint8_t>& out, std::uint32_t tableIndex,
     return append_change(out, tableIndex, flags, kActiSaveType, payload);
 }
 
+SaveChangeWriteResult write_refr_change(std::vector<std::uint8_t>& out, std::uint32_t tableIndex,
+                                        std::uint32_t changeFlags, std::uint32_t formFlags, float scale)
+{
+    if ((changeFlags & ~kReferenceSupportedFlags) != 0)
+        return SaveChangeWriteResult::Unsupported;
+    if (changeFlags == 0)
+        return SaveChangeWriteResult::Omitted;
+
+    std::vector<std::uint8_t> payload;
+    if (changeFlags & kChangeFormFlags)
+        append_field(formFlags, payload);
+    if (changeFlags & kChangeReferenceScale)
+    {
+        std::uint32_t scaleBits = 0;
+        static_assert(sizeof(scaleBits) == sizeof(scale), "REFR scale is a 32-bit float");
+        std::memcpy(&scaleBits, &scale, sizeof(scaleBits));
+        append_field(scaleBits, payload);
+    }
+    if (!append_change(out, tableIndex, changeFlags, kRefrSaveType, payload))
+        return SaveChangeWriteResult::Unsupported;
+    return SaveChangeWriteResult::Written;
+}
+
 std::optional<std::uint32_t> resolve_save_ref(const std::vector<std::uint32_t>& table, std::uint32_t formId)
 {
     if (formId == 0)
@@ -211,6 +239,15 @@ bool assemble_save_change_section(SaveChangeSection& section, std::uint32_t sect
         bool written = false;
         switch (record.type)
         {
+        case kRefrSaveType:
+        {
+            const auto result = write_refr_change(out, record.tableIndex, record.changeFlags, record.formFlags,
+                                                 record.scale);
+            if (result == SaveChangeWriteResult::Unsupported)
+                return fail("REFR change flags require an unported payload serializer");
+            written = result == SaveChangeWriteResult::Written;
+            break;
+        }
         case kActiSaveType:
             // Check the name before the writer so the only remaining false is a zero masked flag.
             if (record.fullName.size() > 0xffffu)

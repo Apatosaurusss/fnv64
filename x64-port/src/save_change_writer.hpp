@@ -14,7 +14,7 @@ class SaveNumericIdMap;
 // length counts those separators.
 //
 // The save-type index is the low six bits of the type byte and indexes save_form_type.hpp's compact table, not
-// ENUM_FORM_ID: ACTI 12, CONT 18, DOOR 19, LIGH 21, MISC 22, STAT 23, with the payload size kind above it.
+// ENUM_FORM_ID: REFR 0, ACTI 12, LIGH 21, MISC 22, STAT 23, with the payload size kind above it.
 //
 // Each writer appends its record to `out` and returns true. When no change flag applies to the type the writer appends
 // nothing and returns false, matching the engine's decision to emit no change form for an unchanged object.
@@ -33,8 +33,20 @@ bool write_ligh_change(std::vector<std::uint8_t>& out, std::uint32_t tableIndex,
 bool write_acti_change(std::vector<std::uint8_t>& out, std::uint32_t tableIndex, std::uint32_t changeFlags,
                        std::uint32_t formFlags, std::string_view fullName);
 
-// One record of the change-form section. `type` is the compact save-type index written into the header (ACTI 12,
-// LIGH 21, MISC 22, STAT 23), not ENUM_FORM_ID. `tableIndex` is a 24-bit packed reference from resolve_save_ref.
+enum class SaveChangeWriteResult
+{
+    Written,
+    Omitted,
+    Unsupported,
+};
+
+// REFR supports base form flags (0x1) and object scale (0x10) here. Other REFR flags require extra-data, inventory,
+// or animation serializers and are reported as Unsupported rather than silently dropped.
+SaveChangeWriteResult write_refr_change(std::vector<std::uint8_t>& out, std::uint32_t tableIndex,
+                                        std::uint32_t changeFlags, std::uint32_t formFlags, float scale);
+
+// One record of the change-form section. `type` is the compact save-type index written into the header (REFR 0,
+// ACTI 12, LIGH 21, MISC 22, STAT 23), not ENUM_FORM_ID. `tableIndex` is a 24-bit packed reference.
 struct SaveChangeRecord
 {
     std::uint8_t type = 0;
@@ -43,6 +55,7 @@ struct SaveChangeRecord
     std::uint32_t formFlags = 0;
     std::uint32_t value = 0;       // MISC and LIGH only
     std::string_view fullName;     // ACTI only
+    float scale = 1.0f;            // REFR only
 };
 
 // `location` is the 110-byte location block written after the plugin list. The assembler rewrites the five offsets it
