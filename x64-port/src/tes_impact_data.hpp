@@ -8,6 +8,8 @@
 #include "form_base.hpp"
 #include "tes_object_stat.hpp"   // BoundVolume / OBND
 
+class FormRegistry;
+
 // BGSImpactData (IPCT, form type 94), the impact-effect description referenced by weapons, projectiles and explosions.
 //
 // Reference shape: TESForm, TESModel, BGSImpactData__IMPACT_DATA_DATA Data, BGSTextureSet* pDecalTextureSet,
@@ -31,7 +33,7 @@
 //   NAM1  4 bytes                        TESSound FormID (pSound2, the secondary sound)
 //
 // There is no FULL: BGSImpactData has no TESFullName component. The decal shape is DODT (DecalData); DNAM is only the
-// texture-set link, and InitItem copies that set's DecalData over DData unless the "no decal data" flag is set.
+// texture-set link, and InitItem copies that set's DecalData over DData when DATA flag bit 0 is set.
 //
 // ResetFormData (0x0058dc90) zeroes Data and keeps these defaults: effect duration 0.25, orientation ORIENT_PROJ_REFLECT
 // (2), angle threshold 15.0, placement radius 16.0, sound level NORMAL (1); the three links are null. The port also
@@ -46,9 +48,9 @@ enum ImpactOrientation : std::uint32_t
     kImpactOrientCount = 3            // ORIENT_COUNT
 };
 
-// DATA.cFlags seen through BGSImpactData::IsFlagSet (0x0058de80) and Save (0x0058e450). When set, Save omits DODT,
-// Compare skips the decal block and InitItem does not copy the texture set's decal data.
-inline constexpr std::uint8_t kImpactFlagNoDecalData = 0x01;
+// DATA.cFlags bit 0 (BGSImpactData::IsFlagSet, 0x0058de80): when set, InitItem copies decal data from the texture set
+// (or defaults if it is missing), Save omits DODT and Compare ignores the cached decal block.
+inline constexpr std::uint8_t kImpactFlagUseTextureSetDecalData = 0x01;
 
 // The current DATA block, form version >= 10: 0x18 bytes. ReadTypedData copies it whole, so the padding bytes exist in
 // the reference and every field below is at its reference offset.
@@ -61,7 +63,7 @@ struct ImpactData
     float angleThreshold = 15.0f;              // +0x08; degrees
     float placementRadius = 16.0f;             // +0x0c
     std::uint32_t soundLevel = 1;              // +0x10; SOUND_LEVEL: LOUD 0, NORMAL 1, SILENT 2
-    std::uint8_t flags = 0;                    // +0x14; bit 0 = kImpactFlagNoDecalData
+    std::uint8_t flags = 0;                    // +0x14; bit 0 = kImpactFlagUseTextureSetDecalData
     std::array<std::uint8_t, 3> padding = {};  // +0x15
 };
 
@@ -155,6 +157,17 @@ struct ImpactFields
 // current block. A legacy block also fills the decal fields, matching the reference's copy into DData.
 ImpactFields decode_impact(const std::uint8_t* payload, std::size_t size);
 
+struct ImpactInitResult
+{
+    bool missingTextureSet = false;
+    bool missingImpactSound = false;
+    bool missingSecondarySound = false;
+    bool copiedTextureSetDecal = false;
+    bool usedDefaultDecal = false;
+    bool alreadyInitialized = false;
+    std::string error;
+};
+
 class BGSImpactData : public FormBase
 {
 public:
@@ -177,6 +190,8 @@ public:
     FormId secondary_sound() const noexcept { return secondarySound_; }
     bool has_data() const noexcept { return hasData_; }
     bool has_decal() const noexcept { return hasDecal_; }
+    // InitItem fixups keep stable FormIDs and resolve typed objects through the x64 registry.
+    ImpactInitResult init_item(FormRegistry& registry);
 
 private:
     std::string editorId_;

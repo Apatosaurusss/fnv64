@@ -1,5 +1,9 @@
 #include "form_factory.hpp"
+#include "form_registry.hpp"
+#include "tes_grass.hpp"
 #include "tes_impact_data.hpp"
+#include "tes_sound.hpp"
+#include "tes_texture_set.hpp"
 #include "test_support.hpp"
 
 #include <cstddef>
@@ -7,6 +11,7 @@
 #include <cstring>
 #include <new>
 #include <string>
+#include <utility>
 #include <vector>
 
 namespace
@@ -49,6 +54,26 @@ std::vector<std::uint8_t> form_id(std::uint32_t value)
     return data;
 }
 
+FormBase* make_test_sound(void* memory, void*)
+{
+    return new (memory) TESSound();
+}
+
+FormBase* make_test_grass(void* memory, void*)
+{
+    return new (memory) TESGrass();
+}
+
+FormBase* make_test_texture_set(void* memory, void* user)
+{
+    return new (memory) TESTextureSet(std::move(*static_cast<TextureSetFields*>(user)));
+}
+
+FormBase* make_test_impact(void* memory, void* user)
+{
+    return new (memory) BGSImpactData(std::move(*static_cast<ImpactFields*>(user)));
+}
+
 std::vector<std::uint8_t> obnd(std::int16_t minX, std::int16_t minY, std::int16_t minZ, std::int16_t maxX,
                                std::int16_t maxY, std::int16_t maxZ)
 {
@@ -80,7 +105,7 @@ std::vector<std::uint8_t> data_block()
     set_f32(data, 0x08, 22.5f);
     set_f32(data, 0x0c, 12.0f);
     set_u32(data, 0x10, 2);                       // SILENT
-    data[0x14] = kImpactFlagNoDecalData;          // cFlags
+    data[0x14] = kImpactFlagUseTextureSetDecalData;          // cFlags
     data[0x15] = 0xaa;                            // layoutPadding15
     data[0x16] = 0xbb;
     data[0x17] = 0xcc;
@@ -158,7 +183,7 @@ TEST_CASE(decode_impact_reads_the_reference_tags)
     CHECK_EQ(fields.data.angleThreshold, 22.5f);
     CHECK_EQ(fields.data.placementRadius, 12.0f);
     CHECK_EQ(fields.data.soundLevel, 2u);
-    CHECK_EQ(fields.data.flags, kImpactFlagNoDecalData);
+    CHECK_EQ(fields.data.flags, kImpactFlagUseTextureSetDecalData);
     CHECK_EQ(fields.data.padding[0], 0xaa);
     CHECK_EQ(fields.data.padding[2], 0xcc);
 
@@ -320,7 +345,7 @@ TEST_CASE(impact_constructs_through_the_factory)
     CHECK(impact->has_data());
     CHECK_EQ(impact->data().effectDuration, 0.75f);
     CHECK_EQ(impact->data().angleThreshold, 22.5f);
-    CHECK_EQ(impact->data().flags, kImpactFlagNoDecalData);
+    CHECK_EQ(impact->data().flags, kImpactFlagUseTextureSetDecalData);
     CHECK(impact->has_decal());
     CHECK_EQ(impact->decal().projectionDepth, 48.0f);
     CHECK_EQ(impact->decal().color, 0x11223344u);
@@ -344,4 +369,110 @@ TEST_CASE(impact_factory_refuses_a_malformed_record)
     CHECK(construct_form(94, memory, payload.data(), payload.size(), &error) == nullptr);
     CHECK(error != nullptr);
     CHECK(!std::string(error).empty());
+}
+
+TEST_CASE(impact_init_resolves_ids_and_copies_texture_set_decal_data)
+{
+    PooledAllocator allocator;
+    FormRegistry registry(allocator);
+    constexpr FormId textureId = 0x01001000u;
+    constexpr FormId soundId = 0x01002000u;
+    constexpr FormId impactId = 0x01003000u;
+
+    TextureSetFields textureFields;
+    textureFields.decal.projectionDepth = 72.0f;
+    textureFields.decal.color = 0x12345678u;
+    const auto textureHandle = registry.create(textureId, TESTextureSet::kFormType, 0, sizeof(TESTextureSet),
+                                                &make_test_texture_set, &textureFields);
+    const auto soundHandle = registry.create(soundId, TESSound::kFormType, 0, sizeof(TESSound), &make_test_sound,
+                                              nullptr);
+    ImpactFields fields;
+    fields.data.flags = kImpactFlagUseTextureSetDecalData;
+    fields.decalTextureSet = textureId;
+    fields.impactSound = soundId;
+    fields.secondarySound = soundId;
+    fields.decal.projectionDepth = 1.0f;
+    const auto impactHandle = registry.create(impactId, BGSImpactData::kFormType, 0, sizeof(BGSImpactData),
+                                               &make_test_impact, &fields);
+    CHECK(textureHandle != kInvalidHandle);
+    CHECK(soundHandle != kInvalidHandle);
+    CHECK(impactHandle != kInvalidHandle);
+
+    auto* impact = registry.find_as<BGSImpactData>(impactId);
+    const auto initialized = impact->init_item(registry);
+    CHECK(initialized.error.empty());
+    CHECK(initialized.copiedTextureSetDecal);
+    CHECK(!initialized.usedDefaultDecal);
+    CHECK_EQ(impact->decal().projectionDepth, 72.0f);
+    CHECK_EQ(impact->decal().color, 0x12345678u);
+    CHECK_EQ(impact->decal_texture_set(), textureId);
+    CHECK_EQ(impact->impact_sound(), soundId);
+    CHECK_EQ(impact->secondary_sound(), soundId);
+    CHECK((impact->form_flags() & 0x8u) != 0);
+    CHECK(registry.matches_index(impactHandle));
+
+    const auto repeated = impact->init_item(registry);
+    CHECK(repeated.alreadyInitialized);
+    CHECK(registry.destroy(impactHandle));
+    CHECK(registry.destroy(soundHandle));
+    CHECK(registry.destroy(textureHandle));
+}
+TEST_CASE(impact_init_drops_wrong_type_links_and_uses_default_decal)
+{
+    PooledAllocator allocator;
+    FormRegistry registry(allocator);
+    constexpr FormId wrongTypeId = 0x01001000u;
+    constexpr FormId impactId = 0x01003000u;
+    const auto wrongTypeHandle = registry.create(wrongTypeId, TESGrass::kFormType, 0, sizeof(TESGrass),
+                                                   &make_test_grass, nullptr);
+    ImpactFields fields;
+    fields.data.flags = kImpactFlagUseTextureSetDecalData;
+    fields.decalTextureSet = wrongTypeId;
+    fields.impactSound = wrongTypeId;
+    fields.secondarySound = 0x0100deadu;
+    fields.decal.projectionDepth = 99.0f;
+    const auto impactHandle = registry.create(impactId, BGSImpactData::kFormType, 0, sizeof(BGSImpactData),
+                                               &make_test_impact, &fields);
+    CHECK(wrongTypeHandle != kInvalidHandle);
+    CHECK(impactHandle != kInvalidHandle);
+
+    auto* impact = registry.find_as<BGSImpactData>(impactId);
+    const auto initialized = impact->init_item(registry);
+    CHECK(initialized.error.empty());
+    CHECK(initialized.missingTextureSet);
+    CHECK(initialized.missingImpactSound);
+    CHECK(initialized.missingSecondarySound);
+    CHECK(initialized.usedDefaultDecal);
+    CHECK_EQ(impact->decal_texture_set(), 0u);
+    CHECK_EQ(impact->impact_sound(), 0u);
+    CHECK_EQ(impact->secondary_sound(), 0u);
+    CHECK_EQ(impact->decal().projectionDepth, ImpactDecalData{}.projectionDepth);
+    CHECK(registry.destroy(impactHandle));
+    CHECK(registry.destroy(wrongTypeHandle));
+}
+
+TEST_CASE(impact_init_preserves_explicit_decal_data_without_texture_set_flag)
+{
+    PooledAllocator allocator;
+    FormRegistry registry(allocator);
+    constexpr FormId textureId = 0x01001000u;
+    constexpr FormId impactId = 0x01003000u;
+    TextureSetFields textureFields;
+    textureFields.decal.projectionDepth = 72.0f;
+    const auto textureHandle = registry.create(textureId, TESTextureSet::kFormType, 0, sizeof(TESTextureSet),
+                                                &make_test_texture_set, &textureFields);
+    ImpactFields fields;
+    fields.decalTextureSet = textureId;
+    fields.decal.projectionDepth = 8.0f;
+    const auto impactHandle = registry.create(impactId, BGSImpactData::kFormType, 0, sizeof(BGSImpactData),
+                                               &make_test_impact, &fields);
+    CHECK(textureHandle != kInvalidHandle);
+    CHECK(impactHandle != kInvalidHandle);
+    auto* impact = registry.find_as<BGSImpactData>(impactId);
+    const auto initialized = impact->init_item(registry);
+    CHECK(initialized.error.empty());
+    CHECK(!initialized.copiedTextureSetDecal);
+    CHECK_EQ(impact->decal().projectionDepth, 8.0f);
+    CHECK(registry.destroy(impactHandle));
+    CHECK(registry.destroy(textureHandle));
 }

@@ -6,7 +6,11 @@
 #include <utility>
 
 #include "form_factory.hpp"
+#include "form_flags.hpp"
+#include "form_registry.hpp"
 #include "plugin_header.hpp"
+#include "tes_sound.hpp"
+#include "tes_texture_set.hpp"
 
 namespace
 {
@@ -114,6 +118,68 @@ BGSImpactData::BGSImpactData(ImpactFields fields)
       hasDecal_(fields.hasDecal)
 {
     set_form_type(kFormType);
+}
+
+ImpactInitResult BGSImpactData::init_item(FormRegistry& registry)
+{
+    ImpactInitResult result;
+    if (form_flags::has(form_flags(), form_flags::Flag::Initialized))
+    {
+        result.alreadyInitialized = true;
+        return result;
+    }
+    if (const auto handle = registry.handle_of(form_id()); handle && registry.get(*handle) != this)
+    {
+        result.error = "IPCT FormID resolves to a different live object";
+        return result;
+    }
+
+    auto* textureSet = decalTextureSet_ == 0 ? nullptr : registry.find_as<TESTextureSet>(decalTextureSet_);
+    if (decalTextureSet_ != 0 && !textureSet)
+    {
+        decalTextureSet_ = 0;
+        result.missingTextureSet = true;
+    }
+    if (impactSound_ != 0 && !registry.find_as<TESSound>(impactSound_))
+    {
+        impactSound_ = 0;
+        result.missingImpactSound = true;
+    }
+    if (secondarySound_ != 0 && !registry.find_as<TESSound>(secondarySound_))
+    {
+        secondarySound_ = 0;
+        result.missingSecondarySound = true;
+    }
+
+    if ((data_.flags & kImpactFlagUseTextureSetDecalData) != 0)
+    {
+        if (textureSet)
+        {
+            const auto& source = textureSet->decal();
+            decal_ = {source.decalMinWidth, source.decalMaxWidth, source.decalMinHeight, source.decalMaxHeight,
+                      source.projectionDepth, source.shininess, source.parallaxScale, source.parallaxPasses,
+                      source.flags, source.padding, source.color};
+            result.copiedTextureSetDecal = true;
+        }
+        else
+        {
+            decal_ = ImpactDecalData{};
+            result.usedDefaultDecal = true;
+        }
+    }
+
+    const auto initializedFlags = form_flags() | form_flags::bit(form_flags::Flag::Initialized);
+    if (const auto handle = registry.handle_of(form_id()))
+    {
+        if (!registry.set_flags(*handle, initializedFlags))
+        {
+            result.error = "IPCT initialization flag could not be synchronized with the registry";
+            return result;
+        }
+    }
+    else
+        set_form_flags(initializedFlags);
+    return result;
 }
 
 ImpactFields decode_impact(const std::uint8_t* payload, std::size_t size)
