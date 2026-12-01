@@ -187,9 +187,12 @@ struct RestoredReference
 {
     FormId formId = 0;
     RefrSaveState state;
+    std::size_t changesApplied = 0;
     std::string error;
 };
 
+RestoredReference restore_saved_reference(const std::string& savePath, FormId savedId,
+                                          const std::vector<std::string>& activePaths);
 // Applies the currently supported base-flag and scale payloads to the matching live reference.
 bool apply_restored_reference(TESObjectREFR& form, const RestoredReference& restored);
 

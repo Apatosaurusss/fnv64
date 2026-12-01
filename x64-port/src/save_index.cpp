@@ -768,6 +768,47 @@ bool apply_restored_faction(TESFaction& form, const RestoredFaction& restored)
     return true;
 }
 
+RestoredReference restore_saved_reference(const std::string& savePath, FormId savedId,
+                                          const std::vector<std::string>& activePaths)
+{
+    const auto fail = [](std::string error) -> RestoredReference {
+        RestoredReference result;
+        result.error = std::move(error);
+        return result;
+    };
+    if (savedId == 0 || is_created_form_id(savedId))
+        return fail("Reference restore requires a plugin FormID");
+
+    std::vector<std::string> activeNames;
+    activeNames.reserve(activePaths.size());
+    for (const auto& path : activePaths)
+        activeNames.push_back(std::filesystem::u8path(path).filename().u8string());
+    ReadOnlyFile input(std::filesystem::u8path(savePath));
+    const auto save = read_save_index(input, {});
+    const auto activeId = remap_save_form(save, activeNames, savedId);
+    if (!activeId.formId)
+        return fail(activeId.error);
+
+    RestoredReference result;
+    result.formId = *activeId.formId;
+    std::vector<SaveChangePayload> changes;
+    const auto scan = read_save_changes(input, save, false, savedId, &changes);
+    if (!scan.error.empty())
+        return fail(scan.error);
+    for (const auto& change : changes)
+    {
+        const auto decoded = decode_saved_reference_change(change);
+        if (!decoded.error.empty())
+            return fail(decoded.error);
+        if (decoded.state.formFlags)
+            result.state.formFlags = decoded.state.formFlags;
+        if (decoded.state.scale)
+            result.state.scale = decoded.state.scale;
+        ++result.changesApplied;
+    }
+    return result;
+}
+
 SavedReferenceChange decode_saved_reference_change(const SaveChangePayload& change)
 {
     constexpr std::uint32_t kFlags = 0x1u;

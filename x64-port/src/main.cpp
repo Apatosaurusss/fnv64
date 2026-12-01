@@ -351,6 +351,28 @@ int main(int argc, char** argv)
                       << (*faction.crimeCounts)[1] << '\n';
         return 0;
     }
+    if (argc >= 5 && command == "--restore-save-reference")
+    {
+        FormId id{};
+        if (!parse_form_id(argv[3], id))
+        {
+            std::cerr << "Expected a 32-bit hexadecimal FormID\n";
+            return 2;
+        }
+        const auto reference = restore_saved_reference(argv[2], id, {argv + 4, argv + argc});
+        if (!reference.error.empty())
+        {
+            std::cerr << reference.error << '\n';
+            return 1;
+        }
+        std::cout << "Decoded " << reference.changesApplied << " reference changes in memory\n"
+                  << "Active FormID: 0x" << std::hex << reference.formId << std::dec << '\n';
+        if (reference.state.formFlags)
+            std::cout << "Form flags: 0x" << std::hex << *reference.state.formFlags << std::dec << '\n';
+        if (reference.state.scale)
+            std::cout << "Scale: " << *reference.state.scale << '\n';
+        return 0;
+    }
 
     if (argc == 3 && command == "--verify-save-factions")
     {
@@ -1634,6 +1656,7 @@ int main(int argc, char** argv)
                   << "       fnv64_x64 --read-save-changes <save.fos> <hex-form-id> [active-plugin-names...]\n"
                   << "       fnv64_x64 --verify-save-factions <save.fos>\n"
                   << "       fnv64_x64 --restore-save-faction <save.fos> <hex-form-id> <plugins-in-order...>\n"
+                  << "       fnv64_x64 --restore-save-reference <save.fos> <hex-form-id> <plugins-in-order...>\n"
                   << "       fnv64_x64 --check-virtual-pages\n"
                   << "       fnv64_x64 --check-crash-dump\n"
                   << "       fnv64_x64 --remap-save-form <save.fos> <hex-form-id> <active-plugin-names...>\n"

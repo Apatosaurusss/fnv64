@@ -81,7 +81,11 @@ writing a shorter, invalid form while appearing successful. The two header-only 
 remain outside this serializer. `decode_saved_reference_change` reads only base flags and scale; it rejects the other
 flags and any trailing payload bytes. `apply_restored_reference` requires the resolved live REFR FormID to match, merges
 the reference save mask, and follows `TESObjectREFR::SetScale`'s two-decimal conversion and 0.01–10.0 clamp. This is a
-field-level helper, not a complete saved-reference restore or initial-location loader.
+field-level helper, not a complete saved-reference restore or initial-location loader. The
+`--restore-save-reference` diagnostic resolves a plugin FormID from the save's plugin order into the supplied active
+order, then gathers these supported fields from that form's change records. It rejects save-created references and
+records that use unsupported extra-data, inventory, deferred, or header-only flags. No local `.fos` save was available
+for a positive end-to-end command run, so this path currently has unit and build evidence only.
 
 **`TESGlobal`** does not override `LoadGame`; globals are restored by `BGSSaveLoadGlobalData::LoadGlobals`
 (`0x0084cd40`): `ReadElementCount()`, then per entry a 3-byte FormID and a 4-byte float value.

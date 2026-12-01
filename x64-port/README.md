@@ -69,6 +69,7 @@ Use `--find-save-ref-record <save.fos> <hex-reference> <plugins-in-order...>` to
 Use `--read-save-changes <save.fos> <hex-form-id> [active-plugin-names...]` to inspect saved change payloads. For faction changes, it decodes the supported fields and resolves reaction targets. If you supply an active plugin order, it also remaps the targets into that order.
 
 Use `--restore-save-faction <save.fos> <hex-form-id> <plugins-in-order...>` to apply supported faction changes to the winning plugin faction's in-memory state. It requires the active order to include plugins referenced by the faction's saved reaction targets.
+Use `--restore-save-reference <save.fos> <hex-form-id> <plugins-in-order...>` to remap a saved reference FormID and decode its supported base-flag/scale changes. Extra-data, inventory, location and deferred blocks remain unsupported and cause an explicit error.
 
 Use `--verify-save-factions <save.fos>` to decode and re-encode every faction change in memory and compare it with the original bytes.
 
