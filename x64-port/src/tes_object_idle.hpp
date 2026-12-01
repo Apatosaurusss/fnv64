@@ -7,6 +7,8 @@
 #include "form_base.hpp"
 #include "tes_object_stat.hpp"   // BoundVolume, shared with STAT/ACTI
 
+class FormRegistry;
+
 // TESIdleForm (IDLE, form type 72).
 //
 // Reference shape: TESForm + TESModelAnim (TESModel), PerkEntryConditionSet, IdleAnimationData and the two idle links;
@@ -51,6 +53,13 @@ struct IdleFields
 // reference has no default case.
 IdleFields decode_idle(const std::uint8_t* payload, std::size_t size);
 
+struct IdleReferenceResolution
+{
+    bool missingParent = false;
+    bool missingPrevious = false;
+    bool resetAnimationGroup = false;
+};
+
 class TESIdleForm : public FormBase
 {
 public:
@@ -70,6 +79,8 @@ public:
     std::uint8_t idle_flags() const noexcept { return data_.idleFlags; }
     FormId parent_idle() const noexcept { return parentIdle_; }
     FormId previous_idle() const noexcept { return previousIdle_; }
+    // FormID and animation-group fragment of InitItem; CTDA condition initialization remains separate.
+    IdleReferenceResolution resolve_references(const FormRegistry& registry);
 
 private:
     std::string editorId_;

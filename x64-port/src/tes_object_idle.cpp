@@ -6,6 +6,7 @@
 #include <utility>
 
 #include "form_factory.hpp"
+#include "form_registry.hpp"
 #include "plugin_header.hpp"
 
 namespace
@@ -49,6 +50,28 @@ TESIdleForm::TESIdleForm(IdleFields fields)
       parentIdle_(fields.parentIdle), previousIdle_(fields.previousIdle)
 {
     set_form_type(kFormType);
+}
+
+IdleReferenceResolution TESIdleForm::resolve_references(const FormRegistry& registry)
+{
+    IdleReferenceResolution result;
+    const auto section = data_.animationGroupSection & 0x3fu;
+    if (section >= 8 && section != 20 && section != 21)
+    {
+        data_.animationGroupSection = static_cast<std::uint8_t>((data_.animationGroupSection & 0xc0u) | 7u);
+        result.resetAnimationGroup = true;
+    }
+    if (parentIdle_ != 0 && registry.find_as<TESIdleForm>(parentIdle_) == nullptr)
+    {
+        parentIdle_ = 0;
+        result.missingParent = true;
+    }
+    if (previousIdle_ != 0 && registry.find_as<TESIdleForm>(previousIdle_) == nullptr)
+    {
+        previousIdle_ = 0;
+        result.missingPrevious = true;
+    }
+    return result;
 }
 
 IdleFields decode_idle(const std::uint8_t* payload, std::size_t size)
