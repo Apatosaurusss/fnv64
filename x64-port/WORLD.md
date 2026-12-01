@@ -48,8 +48,10 @@ fixed map (`+0x50`) or mobile list (`+0x60`). Attached references register in `B
 The annotated `TESObjectREFR::Load` lives in `src/fallout_shared/tesobjectrefr_ctx2_variant.cpp` (`@fnv 0x0055af90`);
 `build/units.json` binds that address to `TESObjectREFR_LoadProxy`. This variant reads NAME, XSCL and DATA itself, then
 delegates XESP, XOWN and XRNK to `ExtraDataList::Load` (`0x004144a0`). The x64 reader retains XESP's enable-parent ID,
-XOWN's 32-bit owner FormID and XRNK's signed rank as fixed-width data. NAME is also stored as a FormID; resolving that
-base ID to a live loaded object remains unimplemented in the x64 data-handler layer. It never stores the owner as a pointer or copies
+XOWN's 32-bit owner FormID and XRNK's signed rank as fixed-width data. The owner can be resolved on demand through the
+live `FormRegistry`; the REFR retains only the serialized ID, so deletion naturally makes later lookups return null.
+NAME is also stored as a FormID; resolving that base ID to a live loaded object remains unimplemented in the x64
+data-handler layer. It never stores the owner as a pointer or copies
 the original 32-bit `ExtraOwnership` / `ExtraRank` layouts. One variant ambiguity remains: PDB labels `0x004198a0`
 `ExtraDataList::SetRank`, while the local body at that address describes `ExtraTeleport`; the port retains only XRNK's
 wire integer until that target type is resolved. XOWN/XRNK use `ReadChunkInt` semantics: short chunks keep

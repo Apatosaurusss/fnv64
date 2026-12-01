@@ -6,6 +6,7 @@
 #include <string_view>
 
 #include "form_factory.hpp"
+#include "form_registry.hpp"
 #include "plugin_header.hpp"
 
 namespace
@@ -202,6 +203,11 @@ void TESObjectREFR::assign(const RefrFields& fields)
     factionRank_ = fields.factionRank;
     hasFactionRank_ = fields.hasFactionRank;
     normalise(position_, rotation_);
+}
+
+FormBase* TESObjectREFR::resolve_owner(const FormRegistry& registry) const
+{
+    return hasOwner_ ? registry.find(owner_) : nullptr;
 }
 
 FormBase* construct_refr_record(void* memory, const void* record, std::size_t recordBytes)

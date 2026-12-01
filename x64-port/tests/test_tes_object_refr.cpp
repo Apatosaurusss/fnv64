@@ -1,4 +1,5 @@
 #include "form_factory.hpp"
+#include "form_registry.hpp"
 #include "tes_object_refr.hpp"
 #include "test_support.hpp"
 
@@ -11,6 +12,11 @@
 
 namespace
 {
+FormBase* make_owner_form(void* memory, void*)
+{
+    return new (memory) FormBase();
+}
+
 void put_u16(std::vector<std::uint8_t>& out, std::uint16_t value)
 {
     out.push_back(static_cast<std::uint8_t>(value & 0xff));
@@ -158,4 +164,25 @@ TEST_CASE(refr_requires_a_base_and_normalises_the_transform)
     put_tag(noBase, "DATA", transform({0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f}));
     alignas(FormBase) unsigned char other[512] = {};
     CHECK(construct_form(58, other, noBase.data(), noBase.size(), &error) == nullptr);
+}
+
+TEST_CASE(refr_resolves_owner_id_through_registry_without_retaining_pointer)
+{
+    constexpr FormId ownerId = 0x01001234u;
+    RefrFields fields;
+    fields.owner = ownerId;
+    fields.hasOwner = true;
+    TESObjectREFR reference(fields);
+
+    FormRegistry registry;
+    CHECK(reference.resolve_owner(registry) == nullptr);
+    const auto handle = registry.create(ownerId, 6, 0, sizeof(FormBase), &make_owner_form, nullptr);
+    CHECK(handle != kInvalidHandle);
+    FormBase* owner = registry.find(ownerId);
+    CHECK(owner != nullptr);
+    CHECK(reference.resolve_owner(registry) == owner);
+
+    CHECK(registry.destroy(handle));
+    CHECK(reference.resolve_owner(registry) == nullptr);
+    CHECK_EQ(reference.owner(), ownerId);  // only the stable serialized ID lives in the REFR
 }

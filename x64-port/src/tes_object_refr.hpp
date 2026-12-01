@@ -7,6 +7,8 @@
 #include "form_base.hpp"
 #include "tes_object_stat.hpp"   // BoundVolume
 
+class FormRegistry;
+
 // TESObjectREFR (form type 58), a placed reference.
 //
 // TESObjectREFR::Load (0x0055af90) requires NAME: it resolves the base object and returns base != 0, so a reference
@@ -53,6 +55,7 @@ public:
     std::uint8_t enable_parent_flags() const noexcept { return enableParentFlags_; }
     FormId owner() const noexcept { return owner_; }
     bool has_owner() const noexcept { return hasOwner_; }
+    FormBase* resolve_owner(const FormRegistry& registry) const;
     std::int32_t faction_rank() const noexcept { return factionRank_; }
     bool has_faction_rank() const noexcept { return hasFactionRank_; }
     const BoundVolume& bounds() const noexcept { return bounds_; }
