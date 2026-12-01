@@ -8,6 +8,7 @@
 #include "form_factory.hpp"
 #include "form_registry.hpp"
 #include "plugin_header.hpp"
+#include "tes_script_form.hpp"
 #include "tes_sound.hpp"
 #include "tes_water_form.hpp"
 
@@ -63,6 +64,11 @@ TESObjectACTI::TESObjectACTI(ActiFields fields)
 ActiReferenceResolution TESObjectACTI::resolve_sound_and_water_references(const FormRegistry& registry)
 {
     ActiReferenceResolution result;
+    if (script_ != 0 && registry.find_as<Script>(script_) == nullptr)
+    {
+        script_ = 0;
+        result.missingScript = true;
+    }
     FormId* sounds[] = {&loopingSound_, &activateSound_, &radioTemplate_};
     for (auto* id : sounds)
         if (*id != 0 && registry.find_as<TESSound>(*id) == nullptr)

@@ -2,6 +2,7 @@
 #include "form_registry.hpp"
 #include "tes_grass.hpp"
 #include "tes_object_acti.hpp"
+#include "tes_script_form.hpp"
 #include "tes_sound.hpp"
 #include "tes_water_form.hpp"
 #include "test_support.hpp"
@@ -48,6 +49,7 @@ std::vector<std::uint8_t> form_id(std::uint32_t id)
 
 FormBase* make_test_sound(void* memory, void*) { return new (memory) TESSound(); }
 FormBase* make_test_grass(void* memory, void*) { return new (memory) TESGrass(); }
+FormBase* make_test_script(void* memory, void*) { return new (memory) Script(); }
 FormBase* make_test_water(void* memory, void*) { return new (memory) TESWaterForm(); }
 } // namespace
 
@@ -130,30 +132,44 @@ TEST_CASE(acti_sound_and_water_references_resolve_without_pointer_storage)
     constexpr FormId soundId = 0x01000100u;
     constexpr FormId waterId = 0x01000200u;
     constexpr FormId wrongTypeId = 0x01000300u;
+    constexpr FormId scriptId = 0x01000400u;
     const auto soundHandle = registry.create(soundId, TESSound::kFormType, 0, sizeof(TESSound), &make_test_sound, nullptr);
     const auto waterHandle = registry.create(waterId, TESWaterForm::kFormType, 0, sizeof(TESWaterForm), &make_test_water,
                                                nullptr);
     const auto wrongTypeHandle = registry.create(wrongTypeId, TESGrass::kFormType, 0, sizeof(TESGrass), &make_test_grass,
                                                    nullptr);
+    const auto scriptHandle = registry.create(scriptId, Script::kFormType, 0, sizeof(Script), &make_test_script, nullptr);
     CHECK(soundHandle != kInvalidHandle);
     CHECK(waterHandle != kInvalidHandle);
     CHECK(wrongTypeHandle != kInvalidHandle);
+    CHECK(scriptHandle != kInvalidHandle);
 
     ActiFields fields;
+    fields.script = scriptId;
     fields.loopingSound = soundId;
     fields.activateSound = wrongTypeId;
     fields.radioTemplate = 0x0100deadu;
     fields.waterForm = waterId;
     TESObjectACTI acti(std::move(fields));
     const auto result = acti.resolve_sound_and_water_references(registry);
+    CHECK(!result.missingScript);
     CHECK_EQ(result.missingSounds, 2u);
     CHECK_EQ(result.missingWaterForms, 0u);
     CHECK_EQ(acti.looping_sound(), soundId);
+    CHECK_EQ(acti.script(), scriptId);
     CHECK_EQ(acti.activate_sound(), 0u);
     CHECK_EQ(acti.radio_template(), 0u);
     CHECK_EQ(acti.water_form(), waterId);
 
+    ActiFields invalidScriptFields;
+    invalidScriptFields.script = wrongTypeId;
+    TESObjectACTI invalidScript(std::move(invalidScriptFields));
+    const auto invalidScriptResult = invalidScript.resolve_sound_and_water_references(registry);
+    CHECK(invalidScriptResult.missingScript);
+    CHECK_EQ(invalidScript.script(), 0u);
+
     CHECK(registry.destroy(wrongTypeHandle));
+    CHECK(registry.destroy(scriptHandle));
     CHECK(registry.destroy(waterHandle));
     CHECK(registry.destroy(soundHandle));
 }
