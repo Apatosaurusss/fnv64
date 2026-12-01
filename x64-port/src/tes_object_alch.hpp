@@ -8,6 +8,8 @@
 #include "form_base.hpp"
 #include "tes_object_stat.hpp"   // BoundVolume / OBND
 
+class FormRegistry;
+
 // AlchemyItem (ALCH, form type 47). The reference class is 0xd8 bytes and is built from MagicItemObject,
 // TESModelTextureSwap, TESIcon, BGSMessageIcon, TESScriptableForm, TESWeightForm, BGSEquipType,
 // BGSDestructibleObjectForm and BGSPickupPutdownSounds.
@@ -59,6 +61,15 @@ struct AlchFields
 // as the reference switch has no default case. A fixed-size chunk shorter than its reader is an error, not a default.
 AlchFields decode_alch(const std::uint8_t* payload, std::size_t size);
 
+struct AlchReferenceResolution
+{
+    bool missingScript = false;
+    bool missingPickupSound = false;
+    bool missingPutdownSound = false;
+    bool missingWithdrawalEffect = false;
+    bool missingConsumeSound = false;
+};
+
 class AlchemyItem : public FormBase
 {
 public:
@@ -83,6 +94,8 @@ public:
     float addiction_chance() const noexcept { return addictionChance_; }
     FormId consume_sound() const noexcept { return consumeSound_; }
     const std::vector<AlchEffectEntry>& effects() const noexcept { return effects_; }
+    // Direct FormID slots resolved by AlchemyItem::InitItem; MagicItem effect-condition setup remains separate.
+    AlchReferenceResolution resolve_direct_references(const FormRegistry& registry);
 
 private:
     std::string editorId_;

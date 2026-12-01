@@ -6,7 +6,11 @@
 #include <utility>
 
 #include "form_factory.hpp"
+#include "form_registry.hpp"
 #include "plugin_header.hpp"
+#include "tes_sound.hpp"
+#include "tes_script_form.hpp"
+#include "tes_spell_item.hpp"
 
 namespace
 {
@@ -76,6 +80,37 @@ AlchemyItem::AlchemyItem(AlchFields fields)
       consumeSound_(fields.consumeSound), effects_(std::move(fields.effects))
 {
     set_form_type(kFormType);
+}
+
+AlchReferenceResolution AlchemyItem::resolve_direct_references(const FormRegistry& registry)
+{
+    AlchReferenceResolution result;
+    if (script_ != 0 && registry.find_as<Script>(script_) == nullptr)
+    {
+        script_ = 0;
+        result.missingScript = true;
+    }
+    if (pickupSound_ != 0 && registry.find_as<TESSound>(pickupSound_) == nullptr)
+    {
+        pickupSound_ = 0;
+        result.missingPickupSound = true;
+    }
+    if (putdownSound_ != 0 && registry.find_as<TESSound>(putdownSound_) == nullptr)
+    {
+        putdownSound_ = 0;
+        result.missingPutdownSound = true;
+    }
+    if (withdrawalEffect_ != 0 && registry.find_as<SpellItem>(withdrawalEffect_) == nullptr)
+    {
+        withdrawalEffect_ = 0;
+        result.missingWithdrawalEffect = true;
+    }
+    if (consumeSound_ != 0 && registry.find_as<TESSound>(consumeSound_) == nullptr)
+    {
+        consumeSound_ = 0;
+        result.missingConsumeSound = true;
+    }
+    return result;
 }
 
 AlchFields decode_alch(const std::uint8_t* payload, std::size_t size)
