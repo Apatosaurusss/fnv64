@@ -40,8 +40,8 @@ enum class SaveChangeWriteResult
     Unsupported,
 };
 
-// REFR supports base form flags (0x1) and object scale (0x10) here. Other REFR flags require extra-data, inventory,
-// or animation serializers and are reported as Unsupported rather than silently dropped.
+// REFR writes base form flags (0x1) and object scale (0x10); 0x200000 and 0x400000 are header-only state changes in
+// TESObjectREFR::SaveGame. Other REFR flags require extra-data, inventory, or animation serializers and are Unsupported.
 SaveChangeWriteResult write_refr_change(std::vector<std::uint8_t>& out, std::uint32_t tableIndex,
                                         std::uint32_t changeFlags, std::uint32_t formFlags, float scale);
 

@@ -74,9 +74,11 @@ moved; fixed sizes `0x1b`, `0x1f`, `0x22`), then change data in this order (`tes
 5. A deferred sub-buffer (`QueueSubBuffer` `0x0084a810`) when `& 0x10000000`.
 6. Flag-only changes (`& 0x400000`, `& 0x200000`) that consume no bytes.
 
-The x64 change-form writer currently implements the first two REFR payloads only: base form flags (`0x1`) and scale
-(`0x10`), in this order. It rejects other REFR flags until their extra-data, inventory, deferred-buffer, and no-payload
-state transitions are represented; this prevents writing a shorter, invalid form while appearing successful.
+The x64 change-form writer currently emits the first two REFR payloads: base form flags (`0x1`) and scale (`0x10`), in
+this order. It preserves `0x200000` and `0x400000` in the header with no payload, as the reference `SaveGame` does. It
+rejects other REFR flags until their extra-data, inventory, and deferred-buffer payloads are represented; this prevents
+writing a shorter, invalid form while appearing successful. The two header-only flags' load-time state transitions
+remain outside this serializer.
 
 **`TESGlobal`** does not override `LoadGame`; globals are restored by `BGSSaveLoadGlobalData::LoadGlobals`
 (`0x0084cd40`): `ReadElementCount()`, then per entry a 3-byte FormID and a 4-byte float value.

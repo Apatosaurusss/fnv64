@@ -81,6 +81,14 @@ TEST_CASE(save_change_refr_rejects_unported_payload_flags)
     CHECK(out.empty());
 }
 
+TEST_CASE(save_change_refr_keeps_header_only_state_flags_without_payload)
+{
+    std::vector<std::uint8_t> out;
+    CHECK(write_refr_change(out, 5, 0x00600000, 0, 1.0f) == SaveChangeWriteResult::Written);
+    const std::vector<std::uint8_t> expected{0x00, 0x00, 0x05, 0x00, 0x00, 0x60, 0x00, 0x00, 0x1b, 0x00};
+    CHECK(out == expected);
+}
+
 TEST_CASE(save_change_created_form_sets_high_form_id_bit)
 {
     std::vector<std::uint8_t> out;

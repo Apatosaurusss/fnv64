@@ -15,7 +15,10 @@ constexpr std::uint8_t kChangeFormFlags = 0x1;
 constexpr std::uint8_t kChangeValue = 0x2;
 constexpr std::uint8_t kChangeFullName = 0x4;
 constexpr std::uint32_t kChangeReferenceScale = 0x10;
-constexpr std::uint32_t kReferenceSupportedFlags = kChangeFormFlags | kChangeReferenceScale;
+constexpr std::uint32_t kChangeReferenceSetEmpty = 0x00200000;
+constexpr std::uint32_t kChangeReferenceAction = 0x00400000;
+constexpr std::uint32_t kReferenceSupportedFlags =
+    kChangeFormFlags | kChangeReferenceScale | kChangeReferenceSetEmpty | kChangeReferenceAction;
 
 constexpr std::uint8_t kSeparator = 0x7c;
 constexpr std::uint8_t kChangeFormVersion = 0x1b;
