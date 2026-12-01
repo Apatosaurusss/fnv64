@@ -1,15 +1,50 @@
 #include "tes_note.hpp"
 
+#include <algorithm>
 #include <cstring>
 #include <new>
 #include <string_view>
 #include <utility>
 
 #include "form_factory.hpp"
+#include "form_flags.hpp"
+#include "form_registry.hpp"
 #include "plugin_header.hpp"
+#include "tes_object_creature.hpp"
+#include "tes_object_npc.hpp"
+#include "tes_quest.hpp"
+#include "tes_sound.hpp"
+#include "tes_topic.hpp"
 
 namespace
 {
+std::uint16_t read_u16(const std::uint8_t* data) noexcept
+{
+    return static_cast<std::uint16_t>(data[0]) | (static_cast<std::uint16_t>(data[1]) << 8);
+}
+
+std::int16_t read_s16(const std::uint8_t* data) noexcept
+{
+    return static_cast<std::int16_t>(read_u16(data));
+}
+
+std::uint32_t read_u32(const std::uint8_t* data) noexcept
+{
+    return static_cast<std::uint32_t>(data[0]) | (static_cast<std::uint32_t>(data[1]) << 8) |
+           (static_cast<std::uint32_t>(data[2]) << 16) | (static_cast<std::uint32_t>(data[3]) << 24);
+}
+
+bool read_form_id(const std::uint8_t* data, std::size_t size, FormId& out, const char* tag, std::string& error)
+{
+    if (size < sizeof(FormId))
+    {
+        error = std::string("NOTE ") + tag + " is shorter than 4 bytes";
+        return false;
+    }
+    out = read_u32(data);
+    return true;
+}
+
 // The engine hands the chunk to a C-string consumer, so the terminator is optional and a missing one means "the whole
 // chunk". An embedded NUL ends the string.
 std::string read_c_string(const std::uint8_t* data, std::size_t size)
@@ -31,9 +66,12 @@ std::string read_texture_path(const std::uint8_t* data, std::size_t size)
 } // namespace
 
 BGSNote::BGSNote(NoteFields fields)
-    : editorId_(std::move(fields.editorId)), fullName_(std::move(fields.fullName)), noteType_(fields.noteType),
+    : editorId_(std::move(fields.editorId)), bounds_(fields.bounds), fullName_(std::move(fields.fullName)),
+      noteType_(fields.noteType),
       flags_(fields.flags), text_(std::move(fields.text)), texture_(std::move(fields.texture)),
-      model_(std::move(fields.model)), hasBeenRead_(fields.hasBeenRead)
+      model_(std::move(fields.model)), pickupSound_(fields.pickupSound), putdownSound_(fields.putdownSound),
+      ownerQuests_(std::move(fields.ownerQuests)), noteSound_(fields.noteSound), noteTopic_(fields.noteTopic),
+      noteSpeaker_(fields.noteSpeaker), hasBeenRead_(fields.hasBeenRead)
 {
     set_form_type(kFormType);
 }
@@ -41,25 +79,104 @@ BGSNote::BGSNote(NoteFields fields)
 void BGSNote::reset() noexcept
 {
     editorId_.clear();
+    bounds_ = {};
     fullName_.clear();
     noteType_ = 0;
     flags_ = 0;
     text_.clear();
     texture_.clear();
     model_.clear();
+    pickupSound_ = 0;
+    putdownSound_ = 0;
+    ownerQuests_.clear();
+    noteSound_ = 0;
+    noteTopic_ = 0;
+    noteSpeaker_ = 0;
     hasBeenRead_ = false;
 }
 
 void BGSNote::assign(const NoteFields& fields)
 {
     editorId_ = fields.editorId;
+    bounds_ = fields.bounds;
     fullName_ = fields.fullName;
     noteType_ = fields.noteType;
     flags_ = fields.flags;
     text_ = fields.text;
     texture_ = fields.texture;
     model_ = fields.model;
+    pickupSound_ = fields.pickupSound;
+    putdownSound_ = fields.putdownSound;
+    ownerQuests_ = fields.ownerQuests;
+    noteSound_ = fields.noteSound;
+    noteTopic_ = fields.noteTopic;
+    noteSpeaker_ = fields.noteSpeaker;
     hasBeenRead_ = fields.hasBeenRead;
+}
+
+BGSNote::ReferenceResolution BGSNote::resolve_references(FormRegistry& registry)
+{
+    ReferenceResolution result;
+    if (form_flags::has(form_flags(), form_flags::Flag::Initialized))
+    {
+        result.alreadyInitialized = true;
+        return result;
+    }
+    if (const auto handle = registry.handle_of(form_id()); handle && registry.get(*handle) != this)
+    {
+        result.error = "NOTE FormID resolves to a different live object";
+        return result;
+    }
+
+    const auto originalOwnerCount = ownerQuests_.size();
+    ownerQuests_.erase(std::remove_if(ownerQuests_.begin(), ownerQuests_.end(), [&registry](FormId id) {
+                           return registry.find_as<TESQuest>(id) == nullptr;
+                       }),
+                       ownerQuests_.end());
+    result.missingOwnerQuests = originalOwnerCount - ownerQuests_.size();
+
+    if (pickupSound_ != 0 && registry.find_as<TESSound>(pickupSound_) == nullptr)
+    {
+        pickupSound_ = 0;
+        result.missingPickupSound = true;
+    }
+    if (putdownSound_ != 0 && registry.find_as<TESSound>(putdownSound_) == nullptr)
+    {
+        putdownSound_ = 0;
+        result.missingPutdownSound = true;
+    }
+    if (noteType_ == 0 && noteSound_ != 0 && registry.find_as<TESSound>(noteSound_) == nullptr)
+    {
+        noteSound_ = 0;
+        result.missingNoteSound = true;
+    }
+    if (noteType_ == 3 && noteTopic_ != 0 && registry.find_as<TESTopic>(noteTopic_) == nullptr)
+    {
+        noteTopic_ = 0;
+        result.missingTopic = true;
+    }
+    if (noteType_ == 3 && noteSpeaker_ != 0)
+    {
+        const auto* speaker = registry.find(noteSpeaker_);
+        if (!speaker || (speaker->form_type() != TESNPC::kFormType && speaker->form_type() != TESCreature::kFormType))
+        {
+            noteSpeaker_ = 0;
+            result.missingSpeaker = true;
+        }
+    }
+
+    const auto initializedFlags = form_flags::with(form_flags(), form_flags::Flag::Initialized);
+    if (const auto handle = registry.handle_of(form_id()))
+    {
+        if (!registry.set_flags(*handle, initializedFlags))
+        {
+            result.error = "NOTE initialization flag could not be synchronized with the registry";
+            return result;
+        }
+    }
+    else
+        set_form_flags(initializedFlags);
+    return result;
 }
 
 NoteFields decode_note(const std::uint8_t* payload, std::size_t size)
@@ -102,6 +219,20 @@ NoteFields decode_note(const std::uint8_t* payload, std::size_t size)
         {
             result.editorId = read_c_string(data, field.payloadSize);
         }
+        else if (tag == "OBND")
+        {
+            if (field.payloadSize < 12)
+            {
+                result.error = "NOTE OBND is shorter than 12 bytes";
+                return result;
+            }
+            for (int axis = 0; axis < 3; ++axis)
+            {
+                result.bounds.min[axis] = read_s16(data + axis * 2);
+                result.bounds.max[axis] = read_s16(data + 6 + axis * 2);
+            }
+            result.bounds.present = true;
+        }
         else if (tag == "FULL")
         {
             result.fullName = read_c_string(data, field.payloadSize);
@@ -110,12 +241,38 @@ NoteFields decode_note(const std::uint8_t* payload, std::size_t size)
         {
             // Already read above.
         }
+        else if (tag == "MANY")
+        {
+            if (!read_form_id(data, field.payloadSize, result.pickupSound, "MANY", result.error))
+                return result;
+        }
+        else if (tag == "MANZ")
+        {
+            if (!read_form_id(data, field.payloadSize, result.putdownSound, "MANZ", result.error))
+                return result;
+        }
+        else if (tag == "MANO")
+        {
+            FormId owner = 0;
+            if (!read_form_id(data, field.payloadSize, owner, "MANO", result.error))
+                return result;
+            result.ownerQuests.insert(result.ownerQuests.begin(), owner);
+        }
         else if (tag == "MANT")
         {
-            // TESDescription::ReadDescriptionFromFile stores the chunk offset, so the text itself is the payload. Only
-            // NT_TEXT stores text here; for NT_VOICE the same tag is a TESTopic FormID and is not a string.
             if (result.noteType == 1)
                 result.text = read_c_string(data, field.payloadSize);
+            else if (result.noteType == 3 &&
+                     !read_form_id(data, field.payloadSize, result.noteTopic, "MANT", result.error))
+                return result;
+        }
+        else if (tag == "MANS")
+        {
+            if (result.noteType == 0 && !read_form_id(data, field.payloadSize, result.noteSound, "MANS", result.error))
+                return result;
+            if (result.noteType == 3 &&
+                !read_form_id(data, field.payloadSize, result.noteSpeaker, "MANS", result.error))
+                return result;
         }
         else if (tag == "TNAM" || tag == "DESC")
         {
@@ -138,8 +295,7 @@ NoteFields decode_note(const std::uint8_t* payload, std::size_t size)
             // MODL is the .nif path. MODT is the model's texture list and is skipped rather than read as a string.
             result.model = read_c_string(data, field.payloadSize);
         }
-        // OBND, MODT/MODD/MOSD/MODS, MANY/MANZ, MANO, MANS and every other tag are ignored by this data class; the
-        // reference switch handles some of them in other components, which are not part of NoteFields.
+        // MODT/MODD/MOSD/MODS and every unrecognized tag are ignored because the reference switch has no default case.
     }
     return result;
 }
