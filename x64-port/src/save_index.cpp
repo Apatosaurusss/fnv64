@@ -1,5 +1,6 @@
 #include "save_index.hpp"
 #include "read_only_file.hpp"
+#include "tes_faction.hpp"
 
 #include <algorithm>
 #include <cstring>
@@ -685,7 +686,7 @@ RestoredFaction restore_saved_faction(const std::string& savePath, FormId savedI
                                      const std::vector<std::string>& activePaths)
 {
     const auto fail = [](std::string error) -> RestoredFaction {
-        return {{}, {}, 0, std::move(error)};
+        return {{}, 0, {}, 0, std::move(error)};
     };
     if (savedId == 0 || is_created_form_id(savedId))
         return fail("Faction restore requires a plugin FormID");
@@ -700,6 +701,7 @@ RestoredFaction restore_saved_faction(const std::string& savePath, FormId savedI
         return fail(activeId.error);
 
     RestoredFaction result;
+    result.formId = *activeId.formId;
     result.state = load_plugin_faction(activePaths, *activeId.formId);
     if (!result.state.error.empty())
         return fail(result.state.error);
@@ -744,4 +746,23 @@ RestoredFaction restore_saved_faction(const std::string& savePath, FormId savedI
         ++result.changesApplied;
     }
     return result;
+}
+
+bool apply_restored_faction(TESFaction& form, const RestoredFaction& restored)
+{
+    if (!restored.error.empty() || restored.formId == 0 || form.form_type() != TESFaction::kFormType ||
+        form.form_id() != restored.formId || !restored.state.error.empty() ||
+        !restored.state.faction.error.empty())
+        return false;
+
+    FactionSaveState state;
+    state.formFlags = restored.state.formFlags;
+    state.factionFlags = restored.state.faction.factionFlags;
+    state.reactions.emplace();
+    state.reactions->reserve(restored.state.faction.reactions.size());
+    for (const auto& reaction : restored.state.faction.reactions)
+        state.reactions->push_back({reaction.target, reaction.reaction, reaction.fightReaction});
+    state.crimeCounts = restored.crimeCounts;
+    form.apply_save_state(state);
+    return true;
 }

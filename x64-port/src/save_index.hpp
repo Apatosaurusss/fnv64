@@ -5,6 +5,8 @@
 #include <optional>
 #include <unordered_map>
 
+class TESFaction;
+
 struct SaveIndex
 {
     std::vector<std::string> plugins;
@@ -160,6 +162,7 @@ SavedFactionVerification verify_saved_faction_changes(const std::string& path);
 struct RestoredFaction
 {
     LoadedFaction state;
+    FormId formId = 0; // remapped active-load-order ID
     std::optional<std::array<std::int32_t, 2>> crimeCounts;
     std::size_t changesApplied = 0;
     std::string error;
@@ -167,6 +170,8 @@ struct RestoredFaction
 
 RestoredFaction restore_saved_faction(const std::string& savePath, FormId savedId,
                                      const std::vector<std::string>& activePaths);
+// Applies a fully restored FACT to its matching, already plugin-loaded x64 form.
+bool apply_restored_faction(TESFaction& form, const RestoredFaction& restored);
 
 // A map value is a 23-bit index, zero for null, or a created FormID.
 std::optional<PackedSaveRef> pack_save_ref(std::uint32_t mapValue);

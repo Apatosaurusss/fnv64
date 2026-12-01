@@ -1,4 +1,5 @@
 #include "save_index.hpp"
+#include "tes_faction.hpp"
 #include "test_support.hpp"
 
 TEST_CASE(saved_faction_reactions_round_trip_original_four_byte_count)
@@ -111,6 +112,35 @@ TEST_CASE(saved_base_form_flags_keep_unrelated_bits)
     change.header.changeFlags = 0;
     CHECK(apply_saved_base_form_flags(change, cursor, true, flags));
     CHECK_EQ(cursor, 2u);
+}
+
+TEST_CASE(restored_faction_applies_to_only_the_matching_live_form)
+{
+    constexpr FormId id = 0x01001234u;
+    RestoredFaction restored;
+    restored.formId = id;
+    restored.state.formFlags = 0x40002800u;
+    restored.state.faction.factionFlags = 0x42u;
+    restored.state.faction.reactions = {{0x02000008u, -1, 3}};
+    restored.crimeCounts = std::array<std::int32_t, 2>{7, -1};
+
+    TESFaction form;
+    form.set_form_id(id);
+    form.set_form_flags(0xffffffffu);
+    CHECK(apply_restored_faction(form, restored));
+    CHECK_EQ(form.form_flags(), 0xfffffbdfu);
+    CHECK_EQ(form.flags(), 0x42u);
+    CHECK_EQ(form.reactions().size(), 1u);
+    CHECK_EQ(form.reactions()[0].target, 0x02000008u);
+    CHECK_EQ(form.reactions()[0].reaction, -1);
+    CHECK_EQ(form.reactions()[0].fightReaction, 3);
+    CHECK_EQ(form.major_crime_count(), 7);
+    CHECK_EQ(form.minor_crime_count(), -1);
+
+    TESFaction wrong;
+    wrong.set_form_id(id + 1);
+    CHECK(!apply_restored_faction(wrong, restored));
+    CHECK_EQ(wrong.flags(), 0u);
 }
 
 

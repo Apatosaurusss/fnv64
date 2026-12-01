@@ -3,6 +3,7 @@
 #include <array>
 #include <cstddef>
 #include <cstdint>
+#include <optional>
 #include <string>
 #include <vector>
 
@@ -57,6 +58,16 @@ struct FactionRelation
     std::int32_t fightReaction = 0; // +0x08
 };
 
+// Change-form values after packed references have been resolved to the active load order. Missing fields mean their
+// change flag was not set; an empty reactions vector means bit 0x4 explicitly cleared the reaction list.
+struct FactionSaveState
+{
+    std::optional<std::uint32_t> formFlags; // TESForm::LoadGame, merged through its FACT mask
+    std::optional<std::vector<FactionRelation>> reactions; // TESReactionForm::LoadGame
+    std::optional<std::uint32_t> factionFlags; // FactionSaveData
+    std::optional<std::array<std::int32_t, 2>> crimeCounts; // major, minor
+};
+
 // One RNAM rank group. RNAM itself carries no payload: it only opens the rank, and the following MNAM/FNAM/INAM
 // chunks fill it. FactionRankPresentation itself is 28 bytes (two BSStringT<char> and a TESTexture), but that
 // in-memory layout is not reproduced; only the decoded values are. Rank number is list order, so it is not stored.
@@ -76,6 +87,8 @@ struct FactionFields
     std::array<std::uint8_t, kFactionBoundDataBytes> boundData{}; // OBND, raw zero-filled
     bool hasBoundData = false;
     std::uint32_t flags = 0;                         // DATA (FactionSaveData::iFlags)
+    std::int32_t majorCrimeCount = 0;                 // save field at +0x44
+    std::int32_t minorCrimeCount = 0;                 // save field at +0x48
     std::vector<FactionRelation> reactions;          // XNAM, record order
     std::vector<FactionRank> ranks;                  // RNAM groups, record order
     FormId reputation = 0;                           // WMI1
@@ -100,9 +113,14 @@ public:
     const std::array<std::uint8_t, kFactionBoundDataBytes>& bound_data() const noexcept { return boundData_; }
     bool has_bound_data() const noexcept { return hasBoundData_; }
     std::uint32_t flags() const noexcept { return flags_; }
+    std::int32_t major_crime_count() const noexcept { return majorCrimeCount_; }
+    std::int32_t minor_crime_count() const noexcept { return minorCrimeCount_; }
     const std::vector<FactionRelation>& reactions() const noexcept { return reactions_; }
     const std::vector<FactionRank>& ranks() const noexcept { return ranks_; }
     FormId reputation() const noexcept { return reputation_; }
+
+    // Applies the fields TESFaction::LoadGame restores. Reaction FormIDs must already be remapped to the active order.
+    void apply_save_state(const FactionSaveState& state);
 
 private:
     std::string editorId_;
@@ -110,6 +128,8 @@ private:
     std::array<std::uint8_t, kFactionBoundDataBytes> boundData_{};
     bool hasBoundData_ = false;
     std::uint32_t flags_ = 0;
+    std::int32_t majorCrimeCount_ = 0;
+    std::int32_t minorCrimeCount_ = 0;
     std::vector<FactionRelation> reactions_;
     std::vector<FactionRank> ranks_;
     FormId reputation_ = 0;

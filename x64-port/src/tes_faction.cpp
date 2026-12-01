@@ -54,10 +54,31 @@ std::string read_c_string(const std::uint8_t* data, std::size_t size)
 
 TESFaction::TESFaction(FactionFields fields)
     : editorId_(std::move(fields.editorId)), fullName_(std::move(fields.fullName)), boundData_(fields.boundData),
-      hasBoundData_(fields.hasBoundData), flags_(fields.flags), reactions_(std::move(fields.reactions)),
+      hasBoundData_(fields.hasBoundData), flags_(fields.flags), majorCrimeCount_(fields.majorCrimeCount),
+      minorCrimeCount_(fields.minorCrimeCount), reactions_(std::move(fields.reactions)),
       ranks_(std::move(fields.ranks)), reputation_(fields.reputation)
 {
     set_form_type(kFormType);
+}
+
+void TESFaction::apply_save_state(const FactionSaveState& state)
+{
+    // Copy any allocating state before touching the form so allocation failure cannot leave it half-restored.
+    auto reactions = state.reactions;
+    if (state.formFlags)
+    {
+        constexpr std::uint32_t kFactionSaveFlagMask = 0x40000c20u;
+        set_form_flags((form_flags() & ~kFactionSaveFlagMask) | (*state.formFlags & kFactionSaveFlagMask));
+    }
+    if (reactions)
+        reactions_.swap(*reactions);
+    if (state.factionFlags)
+        flags_ = *state.factionFlags;
+    if (state.crimeCounts)
+    {
+        majorCrimeCount_ = (*state.crimeCounts)[0];
+        minorCrimeCount_ = (*state.crimeCounts)[1];
+    }
 }
 
 FactionFields decode_faction(const std::uint8_t* payload, std::size_t size, std::uint32_t formVersion)

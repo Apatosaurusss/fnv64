@@ -88,6 +88,11 @@ FACT save output follows the same order as its `LoadGame`: base form flags (`0x1
 packed 24-bit save references, and the decoder's head insertion means the writer reverses the in-memory list to match
 the original wire order.
 
+The x64 `TESFaction` now stores both signed 32-bit crime counters and applies the save mask to form flags while preserving
+unrelated bits. `apply_restored_faction` transfers the fully remapped `RestoredFaction` state only to the matching live
+type-8 FormID. The full plugin/save load is still a diagnostic path; this helper does not claim whole-game data-handler
+integration.
+
 ## Blockers
 
 - **Globals**: `g_BGSSaveLoadGame` `0x011ddf38` (0x24c bytes), `TESForm::ms_pFormIDMap` `0x011c54c0`, `g_dataHandler`

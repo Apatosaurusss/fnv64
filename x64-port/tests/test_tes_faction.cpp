@@ -7,6 +7,7 @@
 #include <cstring>
 #include <new>
 #include <string>
+#include <utility>
 #include <vector>
 
 static_assert(form_type::from_signature(form_type::pack_signature("FACT")) == 8,
@@ -183,9 +184,56 @@ TEST_CASE(faction_defaults_match_reset_form_data)
     CHECK(!faction.has_bound_data());
     CHECK_EQ(faction.bound_data()[0], 0u);
     CHECK_EQ(faction.flags(), 0u);
+    CHECK_EQ(faction.major_crime_count(), 0);
+    CHECK_EQ(faction.minor_crime_count(), 0);
     CHECK(faction.reactions().empty());
     CHECK(faction.ranks().empty());
     CHECK_EQ(faction.reputation(), 0u);
+}
+
+TEST_CASE(faction_applies_save_state_without_changing_unrelated_form_flags)
+{
+    FactionFields fields;
+    fields.flags = 3;
+    fields.reactions = {{0x01000010u, 1, 2}};
+    TESFaction faction(std::move(fields));
+    faction.set_form_flags(0xffffffffu);
+
+    FactionSaveState saved;
+    saved.formFlags = 0x40002800u;
+    saved.reactions = std::vector<FactionRelation>{{0x02000020u, -1, 3}};
+    saved.factionFlags = 0x42u;
+    saved.crimeCounts = std::array<std::int32_t, 2>{7, -1};
+    faction.apply_save_state(saved);
+
+    CHECK_EQ(faction.form_flags(), 0xfffffbdfu);
+    CHECK_EQ(faction.flags(), 0x42u);
+    CHECK_EQ(faction.reactions().size(), 1u);
+    CHECK_EQ(faction.reactions()[0].target, 0x02000020u);
+    CHECK_EQ(faction.reactions()[0].reaction, -1);
+    CHECK_EQ(faction.reactions()[0].fightReaction, 3);
+    CHECK_EQ(faction.major_crime_count(), 7);
+    CHECK_EQ(faction.minor_crime_count(), -1);
+}
+
+TEST_CASE(faction_partial_save_state_leaves_other_fields_unchanged)
+{
+    FactionFields fields;
+    fields.flags = 9;
+    fields.majorCrimeCount = 2;
+    fields.minorCrimeCount = 4;
+    fields.reactions = {{0x01000001u, 5, 6}};
+    TESFaction faction(std::move(fields));
+    faction.set_form_flags(0x12345678u);
+
+    FactionSaveState saved;
+    saved.factionFlags = 10;
+    faction.apply_save_state(saved);
+    CHECK_EQ(faction.form_flags(), 0x12345678u);
+    CHECK_EQ(faction.flags(), 10u);
+    CHECK_EQ(faction.reactions().size(), 1u);
+    CHECK_EQ(faction.major_crime_count(), 2);
+    CHECK_EQ(faction.minor_crime_count(), 4);
 }
 
 TEST_CASE(faction_factory_registers_type_8)
