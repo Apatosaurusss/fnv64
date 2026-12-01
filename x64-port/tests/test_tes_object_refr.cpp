@@ -186,3 +186,25 @@ TEST_CASE(refr_resolves_owner_id_through_registry_without_retaining_pointer)
     CHECK(reference.resolve_owner(registry) == nullptr);
     CHECK_EQ(reference.owner(), ownerId);  // only the stable serialized ID lives in the REFR
 }
+
+TEST_CASE(refr_resolves_only_live_bound_object_base_forms)
+{
+    constexpr FormId baseId = 0x01005678u;
+    RefrFields fields;
+    fields.base = baseId;
+    TESObjectREFR reference(fields);
+
+    FormRegistry registry;
+    CHECK(reference.resolve_base(registry) == nullptr);
+    const auto bound = registry.create(baseId, 32, 0, sizeof(FormBase), &make_owner_form, nullptr);
+    CHECK(bound != kInvalidHandle);
+    CHECK(reference.resolve_base(registry) == registry.find(baseId));
+
+    CHECK(registry.destroy(bound));
+    CHECK(reference.resolve_base(registry) == nullptr);
+
+    const auto ordinary = registry.create(baseId, 6, 0, sizeof(FormBase), &make_owner_form, nullptr);
+    CHECK(ordinary != kInvalidHandle);
+    CHECK(registry.find(baseId) != nullptr);
+    CHECK(reference.resolve_base(registry) == nullptr);
+}

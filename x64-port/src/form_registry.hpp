@@ -62,6 +62,8 @@ bool mark_deleted(FormHandle handle);
 
     FormBase* get(FormHandle handle) const;
     FormBase* find(FormId id) const;
+    // TESObjectREFR::Load resolves NAME and accepts the result only when it derives from TESBoundObject.
+    FormBase* find_bound_object(FormId id) const;
     // Resolve a serialized 32-bit FormID to a live object without treating the ID as an address.
     template <class T>
     T* find_as(FormId id) const noexcept

@@ -210,6 +210,11 @@ FormBase* TESObjectREFR::resolve_owner(const FormRegistry& registry) const
     return hasOwner_ ? registry.find(owner_) : nullptr;
 }
 
+FormBase* TESObjectREFR::resolve_base(const FormRegistry& registry) const
+{
+    return base_ != 0 ? registry.find_bound_object(base_) : nullptr;
+}
+
 FormBase* construct_refr_record(void* memory, const void* record, std::size_t recordBytes)
 {
     auto fields = decode_refr(static_cast<const std::uint8_t*>(record), recordBytes);

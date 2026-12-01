@@ -1,6 +1,7 @@
 #include "form_registry.hpp"
 
 #include "form_flags.hpp"
+#include "form_type.hpp"
 
 namespace
 {
@@ -137,6 +138,12 @@ FormBase* FormRegistry::find(FormId id) const
 {
     const auto handle = store_.find(id);
     return handle ? get(*handle) : nullptr;
+}
+
+FormBase* FormRegistry::find_bound_object(FormId id) const
+{
+    FormBase* form = find(id);
+    return form && form_type::is_bound_object(form->form_type()) ? form : nullptr;
 }
 
 std::optional<FormHandle> FormRegistry::handle_of(FormId id) const

@@ -47,6 +47,7 @@ public:
 
     bool has_base() const noexcept { return base_ != 0; }
     FormId base() const noexcept { return base_; }
+    FormBase* resolve_base(const FormRegistry& registry) const;
     bool has_transform() const noexcept { return hasTransform_; }
     const float* position() const noexcept { return position_; }
     const float* rotation() const noexcept { return rotation_; }
@@ -82,8 +83,8 @@ private:
     bool hasFactionRank_ = false;
 };
 
-// Returns null for a non-empty record with no nonzero NAME; a zero-byte record is a deleted tombstone. Base FormID
-// resolution to a live object is deferred to the x64 data-handler layer, which is not wired into this reader yet.
+// Returns null for a non-empty record with no nonzero NAME; a zero-byte record is a deleted tombstone. The base FormID
+// is resolved on demand through the registry and must name a TESBoundObject-derived form type.
 FormBase* construct_refr_record(void* memory, const void* record, std::size_t recordBytes);
 
 // References are allocated by ConstructObject/CreateReference, not the 104-case factory.

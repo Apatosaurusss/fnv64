@@ -160,6 +160,61 @@ constexpr std::uint8_t from_signature(std::uint32_t fourcc) noexcept
     return 0;
 }
 
+// Form classes that transitively derive from TESBoundObject in the reference headers. These are the only valid
+// TESObjectREFR NAME targets: its loader resolves the FormID and dynamic_casts the result to TESBoundObject.
+constexpr bool is_bound_object(std::uint8_t type) noexcept
+{
+    switch (type)
+    {
+    case 4: // TXST / BGSTextureSet
+    case 13: // SOUN / TESSound
+    case 14: // ASPC / BGSAcousticSpace
+    case 21: // ACTI
+    case 22: // TACT
+    case 23: // TERM
+    case 24: // ARMO
+    case 25: // BOOK
+    case 26: // CLOT
+    case 27: // CONT
+    case 28: // DOOR
+    case 29: // INGR
+    case 30: // LIGH
+    case 31: // MISC
+    case 32: // STAT
+    case 33: // SCOL
+    case 34: // MSTT
+    case 35: // PWAT
+    case 36: // GRAS
+    case 37: // TREE
+    case 38: // FLOR
+    case 39: // FURN
+    case 40: // WEAP
+    case 41: // AMMO
+    case 42: // NPC_
+    case 43: // CREA
+    case 44: // LVLC
+    case 45: // LVLN
+    case 46: // KEYM
+    case 47: // ALCH
+    case 48: // IDLM
+    case 49: // NOTE
+    case 50: // COBJ
+    case 51: // PROJ
+    case 52: // LVLI
+    case 76: // LVSP
+    case 81: // EXPL
+    case 88: // ADDN
+    case 96: // ARMA
+    case 103: // IMOD
+    case 108: // CHIP
+    case 115: // CCRD
+    case 116: // CMNY
+        return true;
+    default:
+        return false;
+    }
+}
+
 constexpr const char* name(std::uint8_t index) noexcept
 {
     switch (index)
