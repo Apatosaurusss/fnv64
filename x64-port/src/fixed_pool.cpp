@@ -1,5 +1,7 @@
 #include "fixed_pool.hpp"
 
+#include <limits>
+
 FixedPool::FixedPool(PoolSpec spec) noexcept
     : spec_(spec), pages_(spec.reserveBytes)
 {
@@ -96,7 +98,12 @@ std::size_t PooledAllocator::round_size(std::size_t bytes) noexcept
     // rounded up to four.
     if (bytes <= 8)
         return 8;
-    return (bytes & 7u) == 0 ? bytes : (bytes + 3u) & ~std::size_t{3};
+    if ((bytes & 7u) == 0)
+        return bytes;
+    // Do not let four-byte rounding wrap a huge request into a small pool allocation.
+    if (bytes > std::numeric_limits<std::size_t>::max() - 3)
+        return std::numeric_limits<std::size_t>::max();
+    return (bytes + 3u) & ~std::size_t{3};
 }
 
 FixedPool* PooledAllocator::pool_for(std::size_t bytes) noexcept

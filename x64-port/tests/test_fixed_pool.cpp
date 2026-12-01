@@ -2,6 +2,7 @@
 #include "test_support.hpp"
 
 #include <cstdint>
+#include <limits>
 #include <set>
 #include <vector>
 
@@ -112,6 +113,18 @@ TEST_CASE(pooled_allocator_rounds_like_the_engine)
     CHECK_EQ(PooledAllocator::round_size(12), 12u);
     CHECK_EQ(PooledAllocator::round_size(596), 596u);
     CHECK_EQ(PooledAllocator::round_size(597), 600u);
+}
+
+TEST_CASE(pooled_allocator_rounding_rejects_size_t_overflow)
+{
+    constexpr auto max = std::numeric_limits<std::size_t>::max();
+    CHECK_EQ(PooledAllocator::round_size(max), max);
+    CHECK_EQ(PooledAllocator::round_size(max - 1), max);
+    CHECK_EQ(PooledAllocator::round_size(max - 3), max - 3);
+
+    PooledAllocator allocator;
+    CHECK_EQ(allocator.allocate(max), nullptr);
+    CHECK_EQ(allocator.allocate(max - 1), nullptr);
 }
 
 TEST_CASE(pooled_allocator_routes_a_request_to_the_matching_pool)

@@ -128,6 +128,10 @@ overlaying the blocks, `block_capacity`/`blocks_in_use` statistics, and `PooledA
 `MemoryManager::Allocate` does and indexes the size table. `ptr >> 24` is replaced by an ownership check against the
 pool's committed range, so `size_of` answers the same question without an address-space layout.
 
+`PooledAllocator::round_size` checks `size_t` overflow before adding the four-byte rounding bias. Requests near
+`SIZE_MAX` now return an unallocatable sentinel and fall through to the heap's existing size guard; they cannot wrap
+into a small pooled allocation. Unit coverage checks the overflow boundary and verifies allocation fails cleanly.
+
 `x64-port/src/heap_arena.*` covers the heap behind it: an eight-byte-aligned block chain with pointer-sized size and
 flags (60 payload bits on x64), first-fit allocation from 1024 size-class free lists (located through a bitmap instead
 of the engine's sub-bucket counters), splitting, neighbour coalescing, page commit on growth, and `CleanEnd` returning
