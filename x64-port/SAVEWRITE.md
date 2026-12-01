@@ -75,9 +75,11 @@ Two things make it tractable now:
 
 The change-form writer now emits the REFR base-form flags (0x1) and scale (0x10) in the reference order, including the
 little-endian float bits and each `|` terminator. It preserves `0x200000` and `0x400000` as header-only flags because
-the reference writes no payload for them. It refuses other REFR flags until the associated extra-data, inventory, or
-animation payload writer exists; silently dropping one would corrupt a save. The writer is still not a full REFR save
-implementation.
+the reference writes no payload for them. FACT writing follows `TESFaction::SaveGame` (`0x005fd690`) and
+`TESReactionForm::SaveGame` (`0x0048c9d0`): base flags, insertion-ordered reaction entries, faction flags, then the two
+crime counts. It uses the decoded packed FormIDs and signed 32-bit reaction values and retains a requested count width.
+Both writers reject unsupported or mismatched flags instead of silently dropping save data. REFR remains partial; the
+writer is not a full live-session save implementation.
 
 So the order of work is: a **re-emitter** that reproduces existing saves byte for byte; then, once the engine has a live
 form registry, the same writer can serialise a session. The first is a testable milestone; the second needs the game.

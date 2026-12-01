@@ -83,6 +83,11 @@ remain outside this serializer.
 **`TESGlobal`** does not override `LoadGame`; globals are restored by `BGSSaveLoadGlobalData::LoadGlobals`
 (`0x0084cd40`): `ReadElementCount()`, then per entry a 3-byte FormID and a 4-byte float value.
 
+FACT save output follows the same order as its `LoadGame`: base form flags (`0x1`), reactions (`0x4`), faction flags
+(`0x2`), then major/minor crime counts (`0x80000000`). Each field keeps its literal `|` separator, reaction IDs remain
+packed 24-bit save references, and the decoder's head insertion means the writer reverses the in-memory list to match
+the original wire order.
+
 ## Blockers
 
 - **Globals**: `g_BGSSaveLoadGame` `0x011ddf38` (0x24c bytes), `TESForm::ms_pFormIDMap` `0x011c54c0`, `g_dataHandler`

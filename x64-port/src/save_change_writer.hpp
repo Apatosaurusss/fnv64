@@ -7,6 +7,7 @@
 #include <vector>
 
 class SaveNumericIdMap;
+struct SavedFactionChange;
 
 // Emitters for the change-form records of the first ported base-object types. A record has the BGSSaveLoadFormHeader
 // shape (9 bytes: packed 24-bit FormID table index, little-endian change flags, size-kind/type byte, version) followed
@@ -14,10 +15,10 @@ class SaveNumericIdMap;
 // length counts those separators.
 //
 // The save-type index is the low six bits of the type byte and indexes save_form_type.hpp's compact table, not
-// ENUM_FORM_ID: REFR 0, ACTI 12, LIGH 21, MISC 22, STAT 23, with the payload size kind above it.
+// ENUM_FORM_ID: REFR 0, ACTI 12, LIGH 21, MISC 22, STAT 23, FACT 34, with the payload size kind above it.
 //
-// Each writer appends its record to `out` and returns true. When no change flag applies to the type the writer appends
-// nothing and returns false, matching the engine's decision to emit no change form for an unchanged object.
+// Boolean writers append a record to `out` and return true. When no applicable flag is set, they append nothing and
+// return false. REFR and FACT use SaveChangeWriteResult so unsupported payloads cannot be confused with omitted records.
 
 // changeFlags bit 0x1 carries iFormFlags. STAT applies only that bit.
 bool write_stat_change(std::vector<std::uint8_t>& out, std::uint32_t tableIndex, std::uint32_t changeFlags,
@@ -44,9 +45,12 @@ enum class SaveChangeWriteResult
 // TESObjectREFR::SaveGame. Other REFR flags require extra-data, inventory, or animation serializers and are Unsupported.
 SaveChangeWriteResult write_refr_change(std::vector<std::uint8_t>& out, std::uint32_t tableIndex,
                                         std::uint32_t changeFlags, std::uint32_t formFlags, float scale);
+// FACT fields follow TESFaction::SaveGame: base flags, reactions, faction data, then crime counts.
+SaveChangeWriteResult write_faction_change(std::vector<std::uint8_t>& out, std::uint32_t tableIndex,
+                                           std::uint32_t changeFlags, const SavedFactionChange& faction);
 
 // One record of the change-form section. `type` is the compact save-type index written into the header (REFR 0,
-// ACTI 12, LIGH 21, MISC 22, STAT 23), not ENUM_FORM_ID. `tableIndex` is a 24-bit packed reference.
+// ACTI 12, LIGH 21, MISC 22, STAT 23, FACT 34), not ENUM_FORM_ID. `tableIndex` is a 24-bit packed reference.
 struct SaveChangeRecord
 {
     std::uint8_t type = 0;
@@ -56,6 +60,7 @@ struct SaveChangeRecord
     std::uint32_t value = 0;       // MISC and LIGH only
     std::string_view fullName;     // ACTI only
     float scale = 1.0f;            // REFR only
+    const SavedFactionChange* faction = nullptr; // FACT only; caller owns it through assembly
 };
 
 // `location` is the 110-byte location block written after the plugin list. The assembler rewrites the five offsets it

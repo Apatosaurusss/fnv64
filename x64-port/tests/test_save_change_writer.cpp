@@ -89,6 +89,37 @@ TEST_CASE(save_change_refr_keeps_header_only_state_flags_without_payload)
     CHECK(out == expected);
 }
 
+TEST_CASE(save_change_faction_writes_fields_in_reference_order)
+{
+    SavedFactionChange faction;
+    faction.rawBaseFlags = 0x40000021u;
+    faction.reactions = std::vector<SavedFactionReaction>{{PackedSaveRef{0, 0, 1}, -2, 3}};
+    faction.reactionCountWidth = 1;
+    faction.factionFlags = 0x2au;
+    faction.crimeCounts = std::array<std::int32_t, 2>{7, -1};
+
+    std::vector<std::uint8_t> out;
+    CHECK(write_faction_change(out, 9, 0x80000007u, faction) == SaveChangeWriteResult::Written);
+    const std::vector<std::uint8_t> expected{
+        0x00, 0x00, 0x09, 0x07, 0x00, 0x00, 0x80, 0x22, 0x1b, 0x24,
+        0x21, 0x00, 0x00, 0x40, 0x7c,
+        0x04, 0x7c, 0x00, 0x00, 0x01, 0x7c,
+        0xfe, 0xff, 0xff, 0xff, 0x7c, 0x03, 0x00, 0x00, 0x00, 0x7c,
+        0x2a, 0x00, 0x00, 0x00, 0x7c,
+        0x07, 0x00, 0x00, 0x00, 0x7c, 0xff, 0xff, 0xff, 0xff, 0x7c,
+    };
+    CHECK(out == expected);
+}
+
+TEST_CASE(save_change_faction_rejects_flags_payload_mismatch)
+{
+    SavedFactionChange faction;
+    faction.rawBaseFlags = 0x20;
+    std::vector<std::uint8_t> out;
+    CHECK(write_faction_change(out, 1, 0x5u, faction) == SaveChangeWriteResult::Unsupported);
+    CHECK(out.empty());
+}
+
 TEST_CASE(save_change_created_form_sets_high_form_id_bit)
 {
     std::vector<std::uint8_t> out;
@@ -262,6 +293,23 @@ TEST_CASE(save_change_section_writes_refr_scale_and_flags)
     CHECK_EQ(get_location_field(section.location, 0x10), 0x114u);
 }
 
+TEST_CASE(save_change_section_assembles_faction_payload)
+{
+    SavedFactionChange faction;
+    faction.rawBaseFlags = 0x40000021u;
+    faction.reactions = std::vector<SavedFactionReaction>{};
+    faction.reactionCountWidth = 1;
+    faction.factionFlags = 0x2au;
+    faction.crimeCounts = std::array<std::int32_t, 2>{7, -1};
+    auto section = make_section(0x100, 0x100);
+    const std::vector<SaveChangeRecord> records{{34, 9, 0x80000007u, 0, 0, {}, 1.0f, &faction}};
+    CHECK(assemble_save_change_section(section, 0x100, records));
+    CHECK_EQ(section.count, 1u);
+    CHECK_EQ(section.bytes[7], 0x22u);
+    CHECK_EQ(section.bytes[9], 0x16u);
+    CHECK_EQ(get_location_field(section.location, 0x10), 0x120u);
+}
+
 TEST_CASE(save_change_section_round_trips_through_the_header_encoder)
 {
     auto section = make_section(0x100, 0x100);
@@ -388,6 +436,12 @@ TEST_CASE(save_change_section_rejects_malformed_blocks_and_records)
         CHECK(section.error == "REFR change flags require an unported payload serializer");
         CHECK(section.bytes.empty());
         CHECK_EQ(get_location_field(section.location, 0x10), 0x100u);
+    }
+    {
+        auto section = make_section(0x100, 0x100);
+        const std::vector<SaveChangeRecord> records{{34, 0, 0x1, 0, 0, {}, 1.0f}};
+        CHECK(!assemble_save_change_section(section, 0x100, records));
+        CHECK(section.error == "FACT change record has no faction payload");
     }
     {
         auto section = make_section(0x100, 0x100);

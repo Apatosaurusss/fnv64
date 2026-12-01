@@ -29,12 +29,14 @@ constexpr std::uint8_t kLighSaveType = 21;
 constexpr std::uint8_t kMiscSaveType = 22;
 constexpr std::uint8_t kStatSaveType = 23;
 constexpr std::uint8_t kRefrSaveType = 0;
+constexpr std::uint8_t kFactionSaveType = 34;
 
 static_assert(save_form_type::to_enum(kActiSaveType) == 21, "ACTI compact save type");
 static_assert(save_form_type::to_enum(kLighSaveType) == 30, "LIGH compact save type");
 static_assert(save_form_type::to_enum(kMiscSaveType) == 31, "MISC compact save type");
 static_assert(save_form_type::to_enum(kStatSaveType) == 32, "STAT compact save type");
 static_assert(save_form_type::to_enum(kRefrSaveType) == 58, "REFR compact save type");
+static_assert(save_form_type::to_enum(kFactionSaveType) == 8, "FACT compact save type");
 
 void append_u32(std::vector<std::uint8_t>& out, std::uint32_t value)
 {
@@ -173,6 +175,30 @@ SaveChangeWriteResult write_refr_change(std::vector<std::uint8_t>& out, std::uin
     return SaveChangeWriteResult::Written;
 }
 
+SaveChangeWriteResult write_faction_change(std::vector<std::uint8_t>& out, std::uint32_t tableIndex,
+                                           std::uint32_t changeFlags, const SavedFactionChange& faction)
+{
+    constexpr std::uint32_t supportedFlags = 0x80000007u;
+    if ((changeFlags & ~supportedFlags) != 0)
+        return SaveChangeWriteResult::Unsupported;
+    if (changeFlags == 0)
+        return SaveChangeWriteResult::Omitted;
+
+    const bool writesBaseFlags = (changeFlags & 0x1u) != 0;
+    const bool writesReactions = (changeFlags & 0x4u) != 0;
+    const bool writesFactionFlags = (changeFlags & 0x2u) != 0;
+    const bool writesCrimeCounts = (changeFlags & 0x80000000u) != 0;
+    if (!faction.error.empty() || faction.rawBaseFlags.has_value() != writesBaseFlags ||
+        faction.reactions.has_value() != writesReactions || faction.factionFlags.has_value() != writesFactionFlags ||
+        faction.crimeCounts.has_value() != writesCrimeCounts)
+        return SaveChangeWriteResult::Unsupported;
+
+    const auto payload = reencode_saved_faction_change(faction);
+    if (!payload || !append_change(out, tableIndex, changeFlags, kFactionSaveType, *payload))
+        return SaveChangeWriteResult::Unsupported;
+    return SaveChangeWriteResult::Written;
+}
+
 std::optional<std::uint32_t> resolve_save_ref(const std::vector<std::uint32_t>& table, std::uint32_t formId)
 {
     if (formId == 0)
@@ -248,6 +274,16 @@ bool assemble_save_change_section(SaveChangeSection& section, std::uint32_t sect
                                                  record.scale);
             if (result == SaveChangeWriteResult::Unsupported)
                 return fail("REFR change flags require an unported payload serializer");
+            written = result == SaveChangeWriteResult::Written;
+            break;
+        }
+        case kFactionSaveType:
+        {
+            if (!record.faction)
+                return fail("FACT change record has no faction payload");
+            const auto result = write_faction_change(out, record.tableIndex, record.changeFlags, *record.faction);
+            if (result == SaveChangeWriteResult::Unsupported)
+                return fail("FACT change flags or fields do not match the faction payload");
             written = result == SaveChangeWriteResult::Written;
             break;
         }
