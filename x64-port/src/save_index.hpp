@@ -3,6 +3,7 @@
 #include "plugin_header.hpp"
 
 #include <optional>
+#include <unordered_map>
 
 struct SaveIndex
 {
@@ -26,6 +27,29 @@ struct SaveFormRemap
 };
 
 using PackedSaveRef = std::array<std::uint8_t, 3>;
+
+// Portable model of BGSSaveLoadFormIDMap::AddFormID / GetFormID. The caller supplies the result of
+// TESDataHandler::FormIDExists so this map has no dependency on engine globals or 32-bit object layouts.
+class SaveNumericIdMap
+{
+  public:
+    explicit SaveNumericIdMap(bool zeroFormExists = false) { reset(zeroFormExists); }
+
+    // Reset as the game does: clear both maps, reset the next index, then register null FormID zero.
+    void reset(bool zeroFormExists = false);
+
+    // Existing forms keep their FormID as the numeric ID. Other forms get a stable insertion-order index.
+    // Returns empty only if the 23-bit ordinary index space is exhausted by the created-ID marker.
+    std::optional<std::uint32_t> add_form_id(FormId formId, bool formIdExists);
+
+    // Resolve a saved numeric ID by the same direct-ID-first rule as GetFormID.
+    std::optional<FormId> get_form_id(std::uint32_t numericId, bool formIdExists) const;
+
+  private:
+    std::unordered_map<FormId, std::uint32_t> formToNumericId_;
+    std::unordered_map<std::uint32_t, FormId> numericIdToForm_;
+    std::uint32_t nextIndex_ = 0;
+};
 
 struct SavedReference
 {

@@ -278,6 +278,42 @@ SaveChangeIndex read_save_changes(ReadOnlyFile& input, const SaveIndex& save, bo
 }
 }
 
+void SaveNumericIdMap::reset(bool zeroFormExists)
+{
+    formToNumericId_.clear();
+    numericIdToForm_.clear();
+    nextIndex_ = 0;
+    (void)add_form_id(0, zeroFormExists);
+}
+
+std::optional<std::uint32_t> SaveNumericIdMap::add_form_id(FormId formId, bool formIdExists)
+{
+    // BGSSaveLoadFormIDMap::AddFormID (0x00846c90) returns live IDs unchanged before consulting its maps.
+    if (formIdExists)
+        return formId;
+    if (const auto found = formToNumericId_.find(formId); found != formToNumericId_.end())
+        return found->second;
+
+    // Packed change-form headers reserve bit 0x800000 for IDs created in the save.
+    constexpr std::uint32_t maxMappedId = 0x007fffff;
+    if (nextIndex_ > maxMappedId)
+        return std::nullopt;
+    const auto index = nextIndex_++;
+    formToNumericId_.emplace(formId, index);
+    numericIdToForm_.emplace(index, formId);
+    return index;
+}
+
+std::optional<FormId> SaveNumericIdMap::get_form_id(std::uint32_t numericId, bool formIdExists) const
+{
+    // BGSSaveLoadFormIDMap::GetFormID (0x00846d20) uses direct-ID-first, then inverse-map lookup.
+    if (formIdExists)
+        return numericId;
+    if (const auto found = numericIdToForm_.find(numericId); found != numericIdToForm_.end())
+        return found->second;
+    return std::nullopt;
+}
+
 SaveChangeIndex index_save_changes(const std::string& path, bool verifyEncodedHeaders)
 {
     ReadOnlyFile input(std::filesystem::u8path(path));

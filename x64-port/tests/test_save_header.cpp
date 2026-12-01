@@ -198,3 +198,26 @@ TEST_CASE(save_refs_pack_table_indexes_and_created_ids)
     CHECK_EQ(pack_save_ref(0xff000000).value()[0], 0x80);
     CHECK_EQ(pack_save_ref(0xff800000).has_value(), false);
 }
+
+TEST_CASE(save_numeric_ids_match_reference_direct_and_mapped_paths)
+{
+    SaveNumericIdMap ids;
+    const FormId missing = 0x02001234;
+    const FormId live = 0x03005678;
+
+    // The reference map registers null FormID zero at construction, so the first missing ID gets index one.
+    CHECK_EQ(ids.add_form_id(0, false).value(), 0u);
+    CHECK_EQ(ids.add_form_id(missing, false).value(), 1u);
+    CHECK_EQ(ids.add_form_id(missing, false).value(), 1u);
+
+    // Existing forms pass through unchanged and do not consume a map index.
+    CHECK_EQ(ids.add_form_id(live, true).value(), live);
+    CHECK_EQ(ids.add_form_id(0x0400789au, false).value(), 2u);
+
+    CHECK_EQ(ids.get_form_id(1, false).value(), missing);
+    CHECK_EQ(ids.get_form_id(live, true).value(), live);
+    CHECK_EQ(ids.get_form_id(99, false).has_value(), false);
+
+    ids.reset();
+    CHECK_EQ(ids.add_form_id(missing, false).value(), 1u);
+}
