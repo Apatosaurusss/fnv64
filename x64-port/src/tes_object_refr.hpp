@@ -2,6 +2,7 @@
 
 #include <cstddef>
 #include <cstdint>
+#include <optional>
 #include <string>
 
 #include "form_base.hpp"
@@ -36,6 +37,13 @@ struct RefrFields
     std::string error;
 };
 
+// The portion of TESObjectREFR::LoadGame represented by the x64 model today.
+struct RefrSaveState
+{
+    std::optional<std::uint32_t> formFlags;
+    std::optional<float> scale;
+};
+
 RefrFields decode_refr(const std::uint8_t* payload, std::size_t size);
 
 class TESObjectREFR : public FormBase
@@ -64,6 +72,7 @@ public:
     // The override pair.
     void reset() noexcept;
     void assign(const RefrFields& fields);
+    void apply_save_state(const RefrSaveState& state) noexcept;
 
     // InitItem's normalisation: non-finite vectors become zero, Z is wrapped into one turn.
     static void normalise(float* position, float* rotation) noexcept;

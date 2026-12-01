@@ -78,7 +78,10 @@ The x64 change-form writer currently emits the first two REFR payloads: base for
 this order. It preserves `0x200000` and `0x400000` in the header with no payload, as the reference `SaveGame` does. It
 rejects other REFR flags until their extra-data, inventory, and deferred-buffer payloads are represented; this prevents
 writing a shorter, invalid form while appearing successful. The two header-only flags' load-time state transitions
-remain outside this serializer.
+remain outside this serializer. `decode_saved_reference_change` reads only base flags and scale; it rejects the other
+flags and any trailing payload bytes. `apply_restored_reference` requires the resolved live REFR FormID to match, merges
+the reference save mask, and follows `TESObjectREFR::SetScale`'s two-decimal conversion and 0.01–10.0 clamp. This is a
+field-level helper, not a complete saved-reference restore or initial-location loader.
 
 **`TESGlobal`** does not override `LoadGame`; globals are restored by `BGSSaveLoadGlobalData::LoadGlobals`
 (`0x0084cd40`): `ReadElementCount()`, then per entry a 3-byte FormID and a 4-byte float value.

@@ -1,6 +1,7 @@
 #include "save_index.hpp"
 #include "read_only_file.hpp"
 #include "tes_faction.hpp"
+#include "tes_object_refr.hpp"
 
 #include <algorithm>
 #include <cstring>
@@ -764,5 +765,59 @@ bool apply_restored_faction(TESFaction& form, const RestoredFaction& restored)
         state.reactions->push_back({reaction.target, reaction.reaction, reaction.fightReaction});
     state.crimeCounts = restored.crimeCounts;
     form.apply_save_state(state);
+    return true;
+}
+
+SavedReferenceChange decode_saved_reference_change(const SaveChangePayload& change)
+{
+    constexpr std::uint32_t kFlags = 0x1u;
+    constexpr std::uint32_t kScale = 0x10u;
+    SavedReferenceChange result;
+    if (change.header.type != kReferenceChangeType)
+    {
+        result.error = "Change form is not a REFR";
+        return result;
+    }
+    if ((change.header.changeFlags & ~(kFlags | kScale)) != 0)
+    {
+        result.error = "REFR change contains unsupported extra-data, inventory, or header-only state";
+        return result;
+    }
+
+    std::size_t cursor = 0;
+    std::uint32_t flags = 0;
+    if ((change.header.changeFlags & kFlags) != 0)
+    {
+        if (!apply_saved_base_form_flags(change, cursor, true, flags))
+        {
+            result.error = "Invalid REFR base flags field";
+            return result;
+        }
+        result.state.formFlags = flags;
+    }
+    if ((change.header.changeFlags & kScale) != 0)
+    {
+        if (!saved_field_fits(change, cursor, 4))
+        {
+            result.error = "Invalid REFR scale field";
+            return result;
+        }
+        const auto bits = read_le(change.bytes.data() + cursor, 4);
+        float scale = 0.0f;
+        std::memcpy(&scale, &bits, sizeof(scale));
+        result.state.scale = scale;
+        cursor += 5;
+    }
+    if (cursor != change.bytes.size())
+        result.error = "REFR change has unconsumed payload bytes";
+    return result;
+}
+
+bool apply_restored_reference(TESObjectREFR& form, const RestoredReference& restored)
+{
+    if (!restored.error.empty() || restored.formId == 0 || form.form_type() != 58 ||
+        form.form_id() != restored.formId)
+        return false;
+    form.apply_save_state(restored.state);
     return true;
 }

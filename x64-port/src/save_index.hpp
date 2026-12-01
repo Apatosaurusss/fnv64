@@ -1,6 +1,7 @@
 #pragma once
 
 #include "plugin_header.hpp"
+#include "tes_object_refr.hpp"
 
 #include <optional>
 #include <unordered_map>
@@ -172,6 +173,25 @@ RestoredFaction restore_saved_faction(const std::string& savePath, FormId savedI
                                      const std::vector<std::string>& activePaths);
 // Applies a fully restored FACT to its matching, already plugin-loaded x64 form.
 bool apply_restored_faction(TESFaction& form, const RestoredFaction& restored);
+
+constexpr std::uint8_t kReferenceChangeType = 0;
+struct SavedReferenceChange
+{
+    RefrSaveState state;
+    std::string error;
+};
+
+SavedReferenceChange decode_saved_reference_change(const SaveChangePayload& change);
+
+struct RestoredReference
+{
+    FormId formId = 0;
+    RefrSaveState state;
+    std::string error;
+};
+
+// Applies the currently supported base-flag and scale payloads to the matching live reference.
+bool apply_restored_reference(TESObjectREFR& form, const RestoredReference& restored);
 
 // A map value is a 23-bit index, zero for null, or a created FormID.
 std::optional<PackedSaveRef> pack_save_ref(std::uint32_t mapValue);

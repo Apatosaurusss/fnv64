@@ -1,5 +1,6 @@
 #include "save_index.hpp"
 #include "tes_faction.hpp"
+#include "tes_object_refr.hpp"
 #include "test_support.hpp"
 
 TEST_CASE(saved_faction_reactions_round_trip_original_four_byte_count)
@@ -141,6 +142,58 @@ TEST_CASE(restored_faction_applies_to_only_the_matching_live_form)
     wrong.set_form_id(id + 1);
     CHECK(!apply_restored_faction(wrong, restored));
     CHECK_EQ(wrong.flags(), 0u);
+}
+
+TEST_CASE(saved_reference_flags_and_scale_apply_only_to_the_matching_live_form)
+{
+    SaveChangePayload change{};
+    change.header.type = kReferenceChangeType;
+    change.header.changeFlags = 0x11;
+    // TESForm flags and XSCL are serialized as little-endian dwords, each followed by '|'.
+    change.bytes = {0x60, 0x28, 0x91, 0x00, '|', 0x00, 0x00, 0x20, 0x40, '|'}; // scale 2.5f
+    const auto decoded = decode_saved_reference_change(change);
+    CHECK(decoded.error.empty());
+    CHECK(decoded.state.formFlags.has_value());
+    CHECK_EQ(*decoded.state.formFlags, 0x00912860u);
+    CHECK(decoded.state.scale.has_value());
+    CHECK_EQ(*decoded.state.scale, 2.5f);
+
+    constexpr FormId id = 0x0100abcd;
+    RestoredReference restored{id, decoded.state, {}};
+    TESObjectREFR form;
+    form.set_form_id(id);
+    form.set_form_flags(0xffffffffu);
+    CHECK(apply_restored_reference(form, restored));
+    CHECK_EQ(form.form_flags(), 0xffffffffu); // saved REFR mask was already present
+    CHECK_EQ(form.scale(), 2.5f);
+
+    TESObjectREFR wrong;
+    wrong.set_form_id(id + 1);
+    CHECK(!apply_restored_reference(wrong, restored));
+    CHECK_EQ(wrong.scale(), 1.0f);
+
+    RefrSaveState lowScale;
+    lowScale.scale = 0.005f;
+    form.apply_save_state(lowScale);
+    CHECK_EQ(form.scale(), 0.01f);
+    RefrSaveState highScale;
+    highScale.scale = 10.5f;
+    form.apply_save_state(highScale);
+    CHECK_EQ(form.scale(), 10.0f);
+}
+
+TEST_CASE(saved_reference_decoder_rejects_unported_fields_and_bad_spacers)
+{
+    SaveChangePayload change{};
+    change.header.type = kReferenceChangeType;
+    change.header.changeFlags = 0x20;
+    auto decoded = decode_saved_reference_change(change);
+    CHECK(!decoded.error.empty());
+
+    change.header.changeFlags = 0x10;
+    change.bytes = {0, 0, 0, 0, 0};
+    decoded = decode_saved_reference_change(change);
+    CHECK(!decoded.error.empty());
 }
 
 

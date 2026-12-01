@@ -1,11 +1,14 @@
 #include "tes_object_refr.hpp"
 
 #include <cmath>
+#include <cstdio>
+#include <cstdlib>
 #include <cstring>
 #include <new>
 #include <string_view>
 
 #include "form_factory.hpp"
+#include "form_flags.hpp"
 #include "form_registry.hpp"
 #include "plugin_header.hpp"
 
@@ -203,6 +206,24 @@ void TESObjectREFR::assign(const RefrFields& fields)
     factionRank_ = fields.factionRank;
     hasFactionRank_ = fields.hasFactionRank;
     normalise(position_, rotation_);
+}
+
+void TESObjectREFR::apply_save_state(const RefrSaveState& state) noexcept
+{
+    if (state.formFlags)
+        set_form_flags((form_flags() & ~form_flags::kReferenceSaveMask) |
+                       (*state.formFlags & form_flags::kReferenceSaveMask));
+    if (state.scale)
+    {
+        // TESObjectREFR::SetScale formats to two decimals, parses again, then clamps to [0.01, 10].
+        char text[32]{};
+        std::snprintf(text, sizeof(text), "%.2f", static_cast<double>(*state.scale));
+        scale_ = std::strtof(text, nullptr);
+        if (scale_ < 0.01f)
+            scale_ = 0.01f;
+        if (scale_ > 10.0f)
+            scale_ = 10.0f;
+    }
 }
 
 FormBase* TESObjectREFR::resolve_owner(const FormRegistry& registry) const
