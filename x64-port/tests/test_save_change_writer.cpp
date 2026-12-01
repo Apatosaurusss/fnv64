@@ -11,7 +11,7 @@
 TEST_CASE(save_change_stat_writes_header_and_form_flags)
 {
     std::vector<std::uint8_t> out;
-    CHECK(write_stat_change(out, 0, 0x1, 0x8));
+    CHECK(write_stat_change(out, 0, 0x1, 0x8) == SaveChangeWriteResult::Written);
 
     const std::vector<std::uint8_t> expected{0x00, 0x00, 0x00, 0x01, 0x00, 0x00, 0x00, 0x17,
                                              0x1b, 0x05, 0x08, 0x00, 0x00, 0x00, 0x7c};
@@ -22,7 +22,7 @@ TEST_CASE(save_change_stat_writes_header_and_form_flags)
 TEST_CASE(save_change_misc_writes_both_fields)
 {
     std::vector<std::uint8_t> out;
-    CHECK(write_misc_change(out, 5, 0x3, 0x11223344u, 0xaabbccddu));
+    CHECK(write_misc_change(out, 5, 0x3, 0x11223344u, 0xaabbccddu) == SaveChangeWriteResult::Written);
 
     const std::vector<std::uint8_t> expected{0x00, 0x00, 0x05, 0x03, 0x00, 0x00, 0x00, 0x16, 0x1b, 0x0a,
                                              0x44, 0x33, 0x22, 0x11, 0x7c, 0xdd, 0xcc, 0xbb, 0xaa, 0x7c};
@@ -33,7 +33,7 @@ TEST_CASE(save_change_misc_writes_both_fields)
 TEST_CASE(save_change_ligh_writes_both_fields)
 {
     std::vector<std::uint8_t> out;
-    CHECK(write_ligh_change(out, 2, 0x3, 0x100u, 7u));
+    CHECK(write_ligh_change(out, 2, 0x3, 0x100u, 7u) == SaveChangeWriteResult::Written);
 
     const std::vector<std::uint8_t> expected{0x00, 0x00, 0x02, 0x03, 0x00, 0x00, 0x00, 0x15, 0x1b, 0x0a,
                                              0x00, 0x01, 0x00, 0x00, 0x7c, 0x07, 0x00, 0x00, 0x00, 0x7c};
@@ -44,7 +44,7 @@ TEST_CASE(save_change_ligh_writes_both_fields)
 TEST_CASE(save_change_acti_writes_name_with_both_separators)
 {
     std::vector<std::uint8_t> out;
-    CHECK(write_acti_change(out, 7, 0x4, 0, "Test Name"));
+    CHECK(write_acti_change(out, 7, 0x4, 0, "Test Name") == SaveChangeWriteResult::Written);
 
     const std::vector<std::uint8_t> expected{0x00, 0x00, 0x07, 0x04, 0x00, 0x00, 0x00, 0x0c, 0x1b, 0x0d, 0x09, 0x00,
                                              0x7c, 'T',  'e',  's',  't',  ' ',  'N',  'a',  'm',  'e',  0x7c};
@@ -55,7 +55,7 @@ TEST_CASE(save_change_acti_writes_name_with_both_separators)
 TEST_CASE(save_change_acti_writes_flags_then_name)
 {
     std::vector<std::uint8_t> out;
-    CHECK(write_acti_change(out, 0, 0x5, 0x800u, "Lamp"));
+    CHECK(write_acti_change(out, 0, 0x5, 0x800u, "Lamp") == SaveChangeWriteResult::Written);
 
     const std::vector<std::uint8_t> expected{0x00, 0x00, 0x00, 0x05, 0x00, 0x00, 0x00, 0x0c, 0x1b, 0x0d, 0x00, 0x08,
                                              0x00, 0x00, 0x7c, 0x04, 0x00, 0x7c, 'L',  'a',  'm',  'p',  0x7c};
@@ -123,7 +123,7 @@ TEST_CASE(save_change_faction_rejects_flags_payload_mismatch)
 TEST_CASE(save_change_created_form_sets_high_form_id_bit)
 {
     std::vector<std::uint8_t> out;
-    CHECK(write_stat_change(out, 0x800000, 0x1, 0x100));
+    CHECK(write_stat_change(out, 0x800000, 0x1, 0x100) == SaveChangeWriteResult::Written);
 
     const std::vector<std::uint8_t> expected{0x80, 0x00, 0x00, 0x01, 0x00, 0x00, 0x00, 0x17,
                                              0x1b, 0x05, 0x00, 0x01, 0x00, 0x00, 0x7c};
@@ -135,7 +135,7 @@ TEST_CASE(save_change_long_acti_name_uses_two_byte_length)
 {
     const std::string name(300, 'a');
     std::vector<std::uint8_t> out;
-    CHECK(write_acti_change(out, 0, 0x4, 0, name));
+    CHECK(write_acti_change(out, 0, 0x4, 0, name) == SaveChangeWriteResult::Written);
 
     // 9-byte header, two-byte length, then 2 + 1 + 300 + 1 payload bytes.
     CHECK_EQ(out.size(), 315u);
@@ -153,13 +153,13 @@ TEST_CASE(save_change_long_acti_name_uses_two_byte_length)
 TEST_CASE(save_change_length_width_switches_at_0xff)
 {
     std::vector<std::uint8_t> out;
-    CHECK(write_acti_change(out, 0, 0x4, 0, std::string(251, 'b')));
+    CHECK(write_acti_change(out, 0, 0x4, 0, std::string(251, 'b')) == SaveChangeWriteResult::Written);
     CHECK_EQ(out.size(), 9u + 1u + 255u);
     CHECK_EQ(out[7], 0x0c);
     CHECK_EQ(out[9], 0xff);
 
     out.clear();
-    CHECK(write_acti_change(out, 0, 0x4, 0, std::string(252, 'b')));
+    CHECK(write_acti_change(out, 0, 0x4, 0, std::string(252, 'b')) == SaveChangeWriteResult::Written);
     CHECK_EQ(out.size(), 9u + 2u + 256u);
     CHECK_EQ(out[7], 0x4c);
     CHECK_EQ(out[9], 0x00);
@@ -169,48 +169,42 @@ TEST_CASE(save_change_length_width_switches_at_0xff)
 TEST_CASE(save_change_omits_records_without_applicable_flags)
 {
     std::vector<std::uint8_t> out{0xaa};
-    CHECK(!write_stat_change(out, 0, 0x2, 0x8));
-    CHECK(!write_misc_change(out, 0, 0x4, 0x8, 1));
-    CHECK(!write_ligh_change(out, 0, 0x8, 0x8, 1));
-    CHECK(!write_acti_change(out, 0, 0x2, 0x8, "Lamp"));
+    CHECK(write_stat_change(out, 0, 0x2, 0x8) == SaveChangeWriteResult::Unsupported);
+    CHECK(write_misc_change(out, 0, 0x4, 0x8, 1) == SaveChangeWriteResult::Unsupported);
+    CHECK(write_ligh_change(out, 0, 0x8, 0x8, 1) == SaveChangeWriteResult::Unsupported);
+    CHECK(write_acti_change(out, 0, 0x2, 0x8, "Lamp") == SaveChangeWriteResult::Unsupported);
     CHECK_EQ(out.size(), 1u);
     CHECK_EQ(out[0], 0xaa);
 
     out.clear();
-    CHECK(!write_stat_change(out, 0, 0, 0x8));
-    CHECK(!write_misc_change(out, 0, 0, 0x8, 1));
-    CHECK(!write_ligh_change(out, 0, 0, 0x8, 1));
-    CHECK(!write_acti_change(out, 0, 0, 0x8, "Lamp"));
+    CHECK(write_stat_change(out, 0, 0, 0x8) == SaveChangeWriteResult::Omitted);
+    CHECK(write_misc_change(out, 0, 0, 0x8, 1) == SaveChangeWriteResult::Omitted);
+    CHECK(write_ligh_change(out, 0, 0, 0x8, 1) == SaveChangeWriteResult::Omitted);
+    CHECK(write_acti_change(out, 0, 0, 0x8, "Lamp") == SaveChangeWriteResult::Omitted);
     CHECK(out.empty());
 }
 
 
-TEST_CASE(save_change_masks_unsupported_flags)
+TEST_CASE(save_change_writers_reject_unsupported_flags)
 {
-    // A phantom flag would make the header advertise a field that was never written, so the writer emits only the
-    // bits its payload actually contains.
     {
         std::vector<std::uint8_t> out;
-        CHECK_EQ(write_stat_change(out, 0, 0x2, 0x8), false);   // STAT has no value component
+        CHECK(write_stat_change(out, 0, 0x2, 0x8) == SaveChangeWriteResult::Unsupported); // no value component
         CHECK(out.empty());
-        CHECK(write_stat_change(out, 0, 0x7, 0x8));             // masked down to 0x1
-        CHECK_EQ(out[3], 0x01u);
-        CHECK_EQ(out.size(), 15u);
+        CHECK(write_stat_change(out, 0, 0x3, 0x8) == SaveChangeWriteResult::Unsupported); // do not strip unknown bit
+        CHECK(out.empty());
     }
     {
         std::vector<std::uint8_t> out;
-        CHECK(write_misc_change(out, 1, 0x6, 0x8, 0x42));       // 0x4 (name) is not a MISC field
-        CHECK_EQ(out[3], 0x02u);
-        CHECK_EQ(out.size(), 15u);
-        CHECK_EQ(out[9], 0x05u);                                 // one 5-byte field
+        CHECK(write_misc_change(out, 1, 0x6, 0x8, 0x42) == SaveChangeWriteResult::Unsupported);
+        CHECK(out.empty());
     }
     {
         std::vector<std::uint8_t> out;
-        CHECK_EQ(write_acti_change(out, 2, 0x2, 0x8, "Lamp"), false);
+        CHECK(write_acti_change(out, 2, 0x2, 0x8, "Lamp") == SaveChangeWriteResult::Unsupported);
         CHECK(out.empty());
-        CHECK(write_acti_change(out, 2, 0x6, 0x8, "Lamp"));     // masked down to 0x4
-        CHECK_EQ(out[3], 0x04u);
-        CHECK_EQ(out[9], 0x08u);                                 // name field only
+        CHECK(write_acti_change(out, 2, 0x6, 0x8, "Lamp") == SaveChangeWriteResult::Unsupported);
+        CHECK(out.empty());
     }
 }
 
@@ -391,9 +385,9 @@ TEST_CASE(save_change_section_skips_records_the_writer_omits)
 {
     auto section = make_section(0x100, 0x100);
     const std::vector<SaveChangeRecord> records{
-        {23, 0, 0x2, 0x8, 0, {}},                                   // STAT with only the value bit: nothing to save
+        {23, 0, 0, 0x8, 0, {}},                                     // unchanged STAT: nothing to save
         {22, 5, 0x3, 0x11223344u, 0xaabbccddu, {}},
-        {21, 2, 0x8, 0x100u, 7u, {}},                               // no applicable LIGH flag
+        {21, 2, 0, 0x100u, 7u, {}},                                // unchanged LIGH: nothing to save
     };
     CHECK(assemble_save_change_section(section, 0x100, records));
 
@@ -442,6 +436,14 @@ TEST_CASE(save_change_section_rejects_malformed_blocks_and_records)
         const std::vector<SaveChangeRecord> records{{34, 0, 0x1, 0, 0, {}, 1.0f}};
         CHECK(!assemble_save_change_section(section, 0x100, records));
         CHECK(section.error == "FACT change record has no faction payload");
+    }
+    {
+        auto section = make_section(0x100, 0x100);
+        const std::vector<SaveChangeRecord> records{{22, 0, 0x6, 0x8, 0x42, {}}};
+        CHECK(!assemble_save_change_section(section, 0x100, records));
+        CHECK(section.error == "MISC change flags require an unported payload serializer");
+        CHECK(section.bytes.empty());
+        CHECK_EQ(get_location_field(section.location, 0x10), 0x100u);
     }
     {
         auto section = make_section(0x100, 0x100);

@@ -90,66 +90,75 @@ bool append_change(std::vector<std::uint8_t>& out, std::uint32_t tableIndex, std
     return true;
 }
 
-bool write_base_object_change(std::vector<std::uint8_t>& out, std::uint32_t tableIndex, std::uint32_t changeFlags,
-                              std::uint32_t formFlags, std::uint32_t value, std::uint8_t saveTypeIndex)
+SaveChangeWriteResult write_base_object_change(std::vector<std::uint8_t>& out, std::uint32_t tableIndex,
+                                               std::uint32_t changeFlags, std::uint32_t formFlags,
+                                               std::uint32_t value, std::uint8_t saveTypeIndex)
 {
-    // Only the bits this writer emits may appear in the header: a phantom 0x4 on MISC would tell a reader to expect a
-    // name field that was never written.
     const std::uint32_t applicable = kChangeFormFlags | kChangeValue;
-    const std::uint32_t flags = changeFlags & applicable;
+    if ((changeFlags & ~applicable) != 0)
+        return SaveChangeWriteResult::Unsupported;
+    const std::uint32_t flags = changeFlags;
     if (flags == 0)
-        return false;
+        return SaveChangeWriteResult::Omitted;
 
     std::vector<std::uint8_t> payload;
     if (flags & kChangeFormFlags)
         append_field(formFlags, payload);
     if (flags & kChangeValue)
         append_field(value, payload);
-    return append_change(out, tableIndex, flags, saveTypeIndex, payload);
+    return append_change(out, tableIndex, flags, saveTypeIndex, payload) ? SaveChangeWriteResult::Written
+                                                                        : SaveChangeWriteResult::Unsupported;
 }
 } // namespace
 
-bool write_stat_change(std::vector<std::uint8_t>& out, std::uint32_t tableIndex, std::uint32_t changeFlags,
-                       std::uint32_t formFlags)
+SaveChangeWriteResult write_stat_change(std::vector<std::uint8_t>& out, std::uint32_t tableIndex,
+                                        std::uint32_t changeFlags, std::uint32_t formFlags)
 {
-    // STAT has no value component: only flag 0x1 is meaningful, and anything else must not reach the header.
-    const std::uint32_t flags = changeFlags & kChangeFormFlags;
+    // STAT has no value component. Refuse flags whose payload behavior is not implemented.
+    if ((changeFlags & ~kChangeFormFlags) != 0)
+        return SaveChangeWriteResult::Unsupported;
+    const std::uint32_t flags = changeFlags;
     if (flags == 0)
-        return false;
+        return SaveChangeWriteResult::Omitted;
 
     std::vector<std::uint8_t> payload;
     append_field(formFlags, payload);
-    return append_change(out, tableIndex, flags, kStatSaveType, payload);
+    return append_change(out, tableIndex, flags, kStatSaveType, payload) ? SaveChangeWriteResult::Written
+                                                                        : SaveChangeWriteResult::Unsupported;
 }
 
-bool write_misc_change(std::vector<std::uint8_t>& out, std::uint32_t tableIndex, std::uint32_t changeFlags,
-                       std::uint32_t formFlags, std::uint32_t value)
+SaveChangeWriteResult write_misc_change(std::vector<std::uint8_t>& out, std::uint32_t tableIndex,
+                                        std::uint32_t changeFlags, std::uint32_t formFlags, std::uint32_t value)
 {
     return write_base_object_change(out, tableIndex, changeFlags, formFlags, value, kMiscSaveType);
 }
 
-bool write_ligh_change(std::vector<std::uint8_t>& out, std::uint32_t tableIndex, std::uint32_t changeFlags,
-                       std::uint32_t formFlags, std::uint32_t value)
+SaveChangeWriteResult write_ligh_change(std::vector<std::uint8_t>& out, std::uint32_t tableIndex,
+                                        std::uint32_t changeFlags, std::uint32_t formFlags, std::uint32_t value)
 {
     return write_base_object_change(out, tableIndex, changeFlags, formFlags, value, kLighSaveType);
 }
 
-bool write_acti_change(std::vector<std::uint8_t>& out, std::uint32_t tableIndex, std::uint32_t changeFlags,
-                       std::uint32_t formFlags, std::string_view fullName)
+SaveChangeWriteResult write_acti_change(std::vector<std::uint8_t>& out, std::uint32_t tableIndex,
+                                        std::uint32_t changeFlags, std::uint32_t formFlags,
+                                        std::string_view fullName)
 {
     const std::uint32_t applicable = kChangeFormFlags | kChangeFullName;
-    const std::uint32_t flags = changeFlags & applicable;
+    if ((changeFlags & ~applicable) != 0)
+        return SaveChangeWriteResult::Unsupported;
+    const std::uint32_t flags = changeFlags;
     if (flags == 0)
-        return false;
+        return SaveChangeWriteResult::Omitted;
     if (fullName.size() > 0xffffu)
-        return false;
+        return SaveChangeWriteResult::Unsupported;
 
     std::vector<std::uint8_t> payload;
     if (flags & kChangeFormFlags)
         append_field(formFlags, payload);
     if (flags & kChangeFullName)
         append_name(fullName, payload);
-    return append_change(out, tableIndex, flags, kActiSaveType, payload);
+    return append_change(out, tableIndex, flags, kActiSaveType, payload) ? SaveChangeWriteResult::Written
+                                                                        : SaveChangeWriteResult::Unsupported;
 }
 
 SaveChangeWriteResult write_refr_change(std::vector<std::uint8_t>& out, std::uint32_t tableIndex,
@@ -288,22 +297,49 @@ bool assemble_save_change_section(SaveChangeSection& section, std::uint32_t sect
             break;
         }
         case kActiSaveType:
-            // Check the name before the writer so the only remaining false is a zero masked flag.
+            if ((record.changeFlags & ~(kChangeFormFlags | kChangeFullName)) != 0)
+                return fail("ACTI change flags require an unported payload serializer");
             if (record.fullName.size() > 0xffffu)
                 return fail("ACTI full name exceeds 65535 bytes");
-            written = write_acti_change(out, record.tableIndex, record.changeFlags, record.formFlags,
-                                        record.fullName);
+            {
+                const auto result = write_acti_change(out, record.tableIndex, record.changeFlags, record.formFlags,
+                                                      record.fullName);
+                if (result == SaveChangeWriteResult::Unsupported)
+                    return fail("ACTI fields could not be serialized");
+                written = result == SaveChangeWriteResult::Written;
+            }
             break;
         case kLighSaveType:
-            written = write_ligh_change(out, record.tableIndex, record.changeFlags, record.formFlags,
-                                        record.value);
+            if ((record.changeFlags & ~(kChangeFormFlags | kChangeValue)) != 0)
+                return fail("LIGH change flags require an unported payload serializer");
+            {
+                const auto result = write_ligh_change(out, record.tableIndex, record.changeFlags, record.formFlags,
+                                                      record.value);
+                if (result == SaveChangeWriteResult::Unsupported)
+                    return fail("LIGH fields could not be serialized");
+                written = result == SaveChangeWriteResult::Written;
+            }
             break;
         case kMiscSaveType:
-            written = write_misc_change(out, record.tableIndex, record.changeFlags, record.formFlags,
-                                        record.value);
+            if ((record.changeFlags & ~(kChangeFormFlags | kChangeValue)) != 0)
+                return fail("MISC change flags require an unported payload serializer");
+            {
+                const auto result = write_misc_change(out, record.tableIndex, record.changeFlags, record.formFlags,
+                                                      record.value);
+                if (result == SaveChangeWriteResult::Unsupported)
+                    return fail("MISC fields could not be serialized");
+                written = result == SaveChangeWriteResult::Written;
+            }
             break;
         case kStatSaveType:
-            written = write_stat_change(out, record.tableIndex, record.changeFlags, record.formFlags);
+            if ((record.changeFlags & ~kChangeFormFlags) != 0)
+                return fail("STAT change flags require an unported payload serializer");
+            {
+                const auto result = write_stat_change(out, record.tableIndex, record.changeFlags, record.formFlags);
+                if (result == SaveChangeWriteResult::Unsupported)
+                    return fail("STAT fields could not be serialized");
+                written = result == SaveChangeWriteResult::Written;
+            }
             break;
         default:
             return fail("Unsupported change-form record type: " + std::to_string(record.type));

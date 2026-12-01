@@ -17,29 +17,30 @@ struct SavedFactionChange;
 // The save-type index is the low six bits of the type byte and indexes save_form_type.hpp's compact table, not
 // ENUM_FORM_ID: REFR 0, ACTI 12, LIGH 21, MISC 22, STAT 23, FACT 34, with the payload size kind above it.
 //
-// Boolean writers append a record to `out` and return true. When no applicable flag is set, they append nothing and
-// return false. REFR and FACT use SaveChangeWriteResult so unsupported payloads cannot be confused with omitted records.
-
-// changeFlags bit 0x1 carries iFormFlags. STAT applies only that bit.
-bool write_stat_change(std::vector<std::uint8_t>& out, std::uint32_t tableIndex, std::uint32_t changeFlags,
-                       std::uint32_t formFlags);
-
-// changeFlags bit 0x1 carries iFormFlags, bit 0x2 carries the u32 value.
-bool write_misc_change(std::vector<std::uint8_t>& out, std::uint32_t tableIndex, std::uint32_t changeFlags,
-                       std::uint32_t formFlags, std::uint32_t value);
-bool write_ligh_change(std::vector<std::uint8_t>& out, std::uint32_t tableIndex, std::uint32_t changeFlags,
-                       std::uint32_t formFlags, std::uint32_t value);
-
-// changeFlags bit 0x1 carries iFormFlags, bit 0x4 carries the full name: u16 byte length, separator, bytes, separator.
-bool write_acti_change(std::vector<std::uint8_t>& out, std::uint32_t tableIndex, std::uint32_t changeFlags,
-                       std::uint32_t formFlags, std::string_view fullName);
-
 enum class SaveChangeWriteResult
 {
     Written,
     Omitted,
     Unsupported,
 };
+
+// Writers report Written, Omitted (no flags), or Unsupported (unknown flags/fields) so callers cannot confuse omitted
+// save data with a successfully serialized record.
+
+// changeFlags bit 0x1 carries iFormFlags. STAT applies only that bit.
+SaveChangeWriteResult write_stat_change(std::vector<std::uint8_t>& out, std::uint32_t tableIndex,
+                                        std::uint32_t changeFlags, std::uint32_t formFlags);
+
+// changeFlags bit 0x1 carries iFormFlags, bit 0x2 carries the u32 value.
+SaveChangeWriteResult write_misc_change(std::vector<std::uint8_t>& out, std::uint32_t tableIndex,
+                                        std::uint32_t changeFlags, std::uint32_t formFlags, std::uint32_t value);
+SaveChangeWriteResult write_ligh_change(std::vector<std::uint8_t>& out, std::uint32_t tableIndex,
+                                        std::uint32_t changeFlags, std::uint32_t formFlags, std::uint32_t value);
+
+// changeFlags bit 0x1 carries iFormFlags, bit 0x4 carries the full name: u16 byte length, separator, bytes, separator.
+SaveChangeWriteResult write_acti_change(std::vector<std::uint8_t>& out, std::uint32_t tableIndex,
+                                        std::uint32_t changeFlags, std::uint32_t formFlags,
+                                        std::string_view fullName);
 
 // REFR writes base form flags (0x1) and object scale (0x10); 0x200000 and 0x400000 are header-only state changes in
 // TESObjectREFR::SaveGame. Other REFR flags require extra-data, inventory, or animation serializers and are Unsupported.
