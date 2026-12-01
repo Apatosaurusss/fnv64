@@ -1,11 +1,16 @@
 #include "form_factory.hpp"
+#include "form_registry.hpp"
 #include "tes_acoustic_space.hpp"
+#include "tes_grass.hpp"
+#include "tes_region.hpp"
+#include "tes_sound.hpp"
 #include "test_support.hpp"
 
 #include <cstdint>
 #include <cstring>
 #include <new>
 #include <string>
+#include <utility>
 #include <vector>
 
 namespace
@@ -48,6 +53,32 @@ std::vector<std::uint8_t> obnd(std::int16_t minX, std::int16_t minY, std::int16_
     for (const auto value : {minX, minY, minZ, maxX, maxY, maxZ})
         put_u16(data, static_cast<std::uint16_t>(value));
     return data;
+}
+
+FormBase* make_test_sound(void* memory, void*)
+{
+    return new (memory) TESSound();
+}
+
+FormBase* make_test_region(void* memory, void*)
+{
+    return new (memory) TESRegion();
+}
+
+FormBase* make_test_grass(void* memory, void*)
+{
+    return new (memory) TESGrass();
+}
+
+struct AcousticSpaceJob
+{
+    AcousticSpaceFields fields;
+};
+
+FormBase* make_test_acoustic_space(void* memory, void* user)
+{
+    auto* job = static_cast<AcousticSpaceJob*>(user);
+    return new (memory) BGSAcousticSpace(std::move(job->fields));
 }
 } // namespace
 
@@ -239,4 +270,78 @@ TEST_CASE(acoustic_space_factory_refuses_a_broken_record)
     const char* error = nullptr;
     CHECK(construct_form(14, memory, payload.data(), payload.size(), &error) == nullptr);
     CHECK(!std::string(error).empty());
+}
+
+TEST_CASE(acoustic_space_init_resolves_all_typed_form_ids)
+{
+    PooledAllocator allocator;
+    FormRegistry registry(allocator);
+    constexpr FormId soundId = 0x01000100u;
+    constexpr FormId regionId = 0x01000200u;
+    constexpr FormId acousticId = 0x01000300u;
+    const auto soundHandle = registry.create(soundId, TESSound::kFormType, 0, sizeof(TESSound), &make_test_sound,
+                                               nullptr);
+    const auto regionHandle = registry.create(regionId, TESRegion::kFormType, 0, sizeof(TESRegion), &make_test_region,
+                                               nullptr);
+    AcousticSpaceJob job;
+    job.fields.dawnSound = soundId;
+    job.fields.noonSound = soundId;
+    job.fields.duskSound = soundId;
+    job.fields.nightSound = soundId;
+    job.fields.wallaSound = soundId;
+    job.fields.region = regionId;
+    const auto acousticHandle = registry.create(acousticId, BGSAcousticSpace::kFormType, 0,
+                                                 sizeof(BGSAcousticSpace), &make_test_acoustic_space, &job);
+    CHECK(soundHandle != kInvalidHandle);
+    CHECK(regionHandle != kInvalidHandle);
+    CHECK(acousticHandle != kInvalidHandle);
+
+    auto* acoustic = registry.find_as<BGSAcousticSpace>(acousticId);
+    const auto initialized = acoustic->init_item(registry);
+    CHECK(initialized.error.empty());
+    CHECK_EQ(initialized.missingSounds, 0u);
+    CHECK(!initialized.missingRegion);
+    CHECK_EQ(acoustic->dawn_sound(), soundId);
+    CHECK_EQ(acoustic->noon_sound(), soundId);
+    CHECK_EQ(acoustic->dusk_sound(), soundId);
+    CHECK_EQ(acoustic->night_sound(), soundId);
+    CHECK_EQ(acoustic->walla_sound(), soundId);
+    CHECK_EQ(acoustic->region(), regionId);
+    CHECK((acoustic->form_flags() & 0x8u) != 0);
+    CHECK(registry.matches_index(acousticHandle));
+    CHECK(acoustic->init_item(registry).alreadyInitialized);
+
+    CHECK(registry.destroy(acousticHandle));
+    CHECK(registry.destroy(regionHandle));
+    CHECK(registry.destroy(soundHandle));
+}
+
+TEST_CASE(acoustic_space_init_clears_missing_and_wrong_type_links)
+{
+    PooledAllocator allocator;
+    FormRegistry registry(allocator);
+    constexpr FormId wrongTypeId = 0x01000100u;
+    constexpr FormId acousticId = 0x01000300u;
+    const auto wrongTypeHandle = registry.create(wrongTypeId, TESGrass::kFormType, 0, sizeof(TESGrass),
+                                                   &make_test_grass, nullptr);
+    AcousticSpaceJob job;
+    job.fields.dawnSound = wrongTypeId;
+    job.fields.noonSound = 0x0100dead;
+    job.fields.region = wrongTypeId;
+    const auto acousticHandle = registry.create(acousticId, BGSAcousticSpace::kFormType, 0,
+                                                 sizeof(BGSAcousticSpace), &make_test_acoustic_space, &job);
+    CHECK(wrongTypeHandle != kInvalidHandle);
+    CHECK(acousticHandle != kInvalidHandle);
+
+    auto* acoustic = registry.find_as<BGSAcousticSpace>(acousticId);
+    const auto initialized = acoustic->init_item(registry);
+    CHECK(initialized.error.empty());
+    CHECK_EQ(initialized.missingSounds, 2u);
+    CHECK(initialized.missingRegion);
+    CHECK_EQ(acoustic->dawn_sound(), 0u);
+    CHECK_EQ(acoustic->noon_sound(), 0u);
+    CHECK_EQ(acoustic->region(), 0u);
+
+    CHECK(registry.destroy(acousticHandle));
+    CHECK(registry.destroy(wrongTypeHandle));
 }

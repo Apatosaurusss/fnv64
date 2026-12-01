@@ -7,6 +7,8 @@
 #include "form_base.hpp"
 #include "tes_object_stat.hpp"   // BoundVolume, shared with STAT/ACTI/ECZN
 
+class FormRegistry;
+
 // BGSAcousticSpace (ASPC, form type 14 = 0x0e).
 //
 // Reference shape (include/BGSAcousticSpace.h): TESBoundObject, then bool bIsInterior +0x30, five TESSound* at
@@ -89,6 +91,14 @@ struct AcousticSpaceFields
 // (truncated header, size past the payload) is an error.
 AcousticSpaceFields decode_acoustic_space(const std::uint8_t* payload, std::size_t size);
 
+struct AcousticSpaceInitResult
+{
+    std::size_t missingSounds = 0;
+    bool missingRegion = false;
+    bool alreadyInitialized = false;
+    std::string error;
+};
+
 class BGSAcousticSpace final : public FormBase
 {
 public:
@@ -108,6 +118,8 @@ public:
     FormId region() const noexcept { return region_; }
     CellEnvironmentType environment_type() const noexcept { return environmentType_; }
     bool interior() const noexcept { return interior_; }
+    // InitItem fixups resolve FormIDs through the live registry; IDs must already use active load-order values.
+    AcousticSpaceInitResult init_item(FormRegistry& registry);
 
 private:
     std::string editorId_;

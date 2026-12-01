@@ -6,7 +6,11 @@
 #include <utility>
 
 #include "form_factory.hpp"
+#include "form_flags.hpp"
+#include "form_registry.hpp"
 #include "plugin_header.hpp"
+#include "tes_region.hpp"
+#include "tes_sound.hpp"
 
 namespace
 {
@@ -72,6 +76,47 @@ BGSAcousticSpace::BGSAcousticSpace(AcousticSpaceFields fields)
       environmentType_(fields.environmentType), interior_(fields.interior)
 {
     set_form_type(kFormType);
+}
+
+AcousticSpaceInitResult BGSAcousticSpace::init_item(FormRegistry& registry)
+{
+    AcousticSpaceInitResult result;
+    if (form_flags::has(form_flags(), form_flags::Flag::Initialized))
+    {
+        result.alreadyInitialized = true;
+        return result;
+    }
+    if (const auto handle = registry.handle_of(form_id()); handle && registry.get(*handle) != this)
+    {
+        result.error = "ASPC FormID resolves to a different live object";
+        return result;
+    }
+
+    FormId* sounds[] = {&dawnSound_, &noonSound_, &duskSound_, &nightSound_, &wallaSound_};
+    for (auto* id : sounds)
+        if (*id != 0 && registry.find_as<TESSound>(*id) == nullptr)
+        {
+            *id = 0;
+            ++result.missingSounds;
+        }
+    if (region_ != 0 && registry.find_as<TESRegion>(region_) == nullptr)
+    {
+        region_ = 0;
+        result.missingRegion = true;
+    }
+
+    const auto initializedFlags = form_flags() | form_flags::bit(form_flags::Flag::Initialized);
+    if (const auto handle = registry.handle_of(form_id()))
+    {
+        if (!registry.set_flags(*handle, initializedFlags))
+        {
+            result.error = "ASPC initialization flag could not be synchronized with the registry";
+            return result;
+        }
+    }
+    else
+        set_form_flags(initializedFlags);
+    return result;
 }
 
 AcousticSpaceFields decode_acoustic_space(const std::uint8_t* payload, std::size_t size)
