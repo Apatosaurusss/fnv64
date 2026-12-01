@@ -7,6 +7,8 @@
 #include "form_base.hpp"
 #include "tes_object_stat.hpp"   // BoundVolume, shared with STAT/ACTI
 
+class FormRegistry;
+
 // BGSTalkingActivator (record TACT, form type 22).
 //
 // Reference shape: TESObjectACTI plus pTempRef (+0x90) and pVoiceType (+0x94); the reference asserts 0x98. The port keeps
@@ -60,6 +62,8 @@ public:
     FormId looping_sound() const noexcept { return loopingSound_; }
     FormId radio_template() const noexcept { return radioTemplate_; }
     FormId voice_type() const noexcept { return voiceType_; }
+    // Voice-type lookup fragment of InitItem; inherited ACTI and model-component work remains separate.
+    bool resolve_voice_type_reference(const FormRegistry& registry);
 
 private:
     std::string model_;

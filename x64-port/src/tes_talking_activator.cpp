@@ -6,7 +6,9 @@
 #include <utility>
 
 #include "form_factory.hpp"
+#include "form_registry.hpp"
 #include "plugin_header.hpp"
+#include "tes_voice_type.hpp"
 
 namespace
 {
@@ -52,6 +54,16 @@ BGSTalkingActivator::BGSTalkingActivator(TalkingActivatorFields fields)
       voiceType_(fields.voiceType)
 {
     set_form_type(kFormType);
+}
+
+bool BGSTalkingActivator::resolve_voice_type_reference(const FormRegistry& registry)
+{
+    if (voiceType_ != 0 && registry.find_as<BGSVoiceType>(voiceType_) == nullptr)
+    {
+        voiceType_ = 0;
+        return true;
+    }
+    return false;
 }
 
 TalkingActivatorFields decode_talking_activator(const std::uint8_t* payload, std::size_t size)
