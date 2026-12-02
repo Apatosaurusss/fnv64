@@ -100,20 +100,34 @@ TEST_CASE(decode_cell_ignores_the_grid_for_an_interior)
     CHECK_EQ(fields.gridY, 0);
 }
 
-TEST_CASE(decode_cell_rejects_short_fixed_size_chunks)
+TEST_CASE(decode_cell_rejects_empty_data_and_short_water)
 {
     std::vector<std::uint8_t> emptyData;
     put_tag(emptyData, "DATA", {});
     CHECK(!decode_cell(emptyData.data(), emptyData.size()).error.empty());
 
-    std::vector<std::uint8_t> shortGrid;
-    put_tag(shortGrid, "DATA", bytes({0x00}));
-    put_tag(shortGrid, "XCLC", std::vector<std::uint8_t>(8, 0));
-    CHECK(!decode_cell(shortGrid.data(), shortGrid.size()).error.empty());
-
     std::vector<std::uint8_t> shortWater;
     put_tag(shortWater, "XCLW", std::vector<std::uint8_t>(2, 0));
     CHECK(!decode_cell(shortWater.data(), shortWater.size()).error.empty());
+}
+
+TEST_CASE(decode_cell_zero_fills_an_eight_byte_xclc)
+{
+    // GetChunkData(exterior, 12) zero-fills the destination, so an 8-byte XCLC keeps its coordinates and leaves the
+    // trailing grid flag zero instead of rejecting the cell.
+    std::vector<std::uint8_t> grid;
+    put_u32(grid, static_cast<std::uint32_t>(5));
+    put_u32(grid, static_cast<std::uint32_t>(-3));
+
+    std::vector<std::uint8_t> payload;
+    put_tag(payload, "DATA", bytes({0x00}));
+    put_tag(payload, "XCLC", grid);
+
+    const auto fields = decode_cell(payload.data(), payload.size());
+    CHECK(fields.error.empty());
+    CHECK_EQ(fields.gridX, 5);
+    CHECK_EQ(fields.gridY, -3);
+    CHECK_EQ(fields.gridFlag, 0u);
 }
 
 TEST_CASE(cell_constructs_through_the_object_dispatch)

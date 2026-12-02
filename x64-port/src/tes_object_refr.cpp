@@ -1,11 +1,15 @@
 #include "tes_object_refr.hpp"
 
 #include <cmath>
+#include <cstdio>
+#include <cstdlib>
 #include <cstring>
 #include <new>
 #include <string_view>
 
 #include "form_factory.hpp"
+#include "form_flags.hpp"
+#include "form_registry.hpp"
 #include "plugin_header.hpp"
 
 namespace
@@ -25,6 +29,17 @@ float read_f32(const std::uint8_t* data) noexcept
     static_assert(sizeof(value) == sizeof(bits));
     std::memcpy(&value, &bits, sizeof(value));
     return value;
+}
+
+std::uint32_t read_chunk_u32(const std::uint8_t* data, std::size_t size) noexcept
+{
+    // ExtraDataList::Load calls ReadChunkInt into zero-initialized locals. GetChunkData copies short chunks into
+    // those locals and, for oversized chunks, copies three bytes then terminates the fourth byte with zero.
+    std::uint8_t bytes[4]{};
+    const std::size_t count = size > sizeof(bytes) ? sizeof(bytes) - 1 : size;
+    if (count != 0)
+        std::memcpy(bytes, data, count);
+    return read_u32(bytes);
 }
 
 std::string read_c_string(const std::uint8_t* data, std::size_t size)
@@ -114,6 +129,17 @@ RefrFields decode_refr(const std::uint8_t* payload, std::size_t size)
                 result.enableParentFlags = data[4];
             }
         }
+        else if (tag == "XOWN")
+        {
+            result.owner = read_chunk_u32(data, field.payloadSize);
+            result.hasOwner = true;
+        }
+        else if (tag == "XRNK")
+        {
+            const auto bits = read_chunk_u32(data, field.payloadSize);
+            std::memcpy(&result.factionRank, &bits, sizeof(bits));
+            result.hasFactionRank = true;
+        }
         // Every other tag is ExtraDataList's (XTEL, XLOC, XOWN, XRGD, XTRG, XPRD, ...), not a reference field.
     }
     return result;
@@ -134,7 +160,8 @@ void TESObjectREFR::normalise(float* position, float* rotation) noexcept
 
 TESObjectREFR::TESObjectREFR(RefrFields fields)
     : bounds_(fields.bounds), base_(fields.base), hasTransform_(fields.hasTransform), scale_(fields.scale),
-      enableParent_(fields.enableParent), enableParentFlags_(fields.enableParentFlags)
+      enableParent_(fields.enableParent), enableParentFlags_(fields.enableParentFlags), owner_(fields.owner),
+      hasOwner_(fields.hasOwner), factionRank_(fields.factionRank), hasFactionRank_(fields.hasFactionRank)
 {
     set_form_type(58);
     for (int axis = 0; axis < 3; ++axis)
@@ -155,6 +182,10 @@ void TESObjectREFR::reset() noexcept
     scale_ = 1.0f;
     enableParent_ = 0;
     enableParentFlags_ = 0;
+    owner_ = 0;
+    hasOwner_ = false;
+    factionRank_ = 0;
+    hasFactionRank_ = false;
 }
 
 void TESObjectREFR::assign(const RefrFields& fields)
@@ -170,14 +201,49 @@ void TESObjectREFR::assign(const RefrFields& fields)
     scale_ = fields.scale;
     enableParent_ = fields.enableParent;
     enableParentFlags_ = fields.enableParentFlags;
+    owner_ = fields.owner;
+    hasOwner_ = fields.hasOwner;
+    factionRank_ = fields.factionRank;
+    hasFactionRank_ = fields.hasFactionRank;
     normalise(position_, rotation_);
+}
+
+void TESObjectREFR::apply_save_state(const RefrSaveState& state) noexcept
+{
+    if (state.formFlags)
+        set_form_flags((form_flags() & ~form_flags::kReferenceSaveMask) |
+                       (*state.formFlags & form_flags::kReferenceSaveMask));
+    if (state.scale)
+    {
+        // TESObjectREFR::SetScale formats to two decimals, parses again, then clamps to [0.01, 10].
+        char text[32]{};
+        std::snprintf(text, sizeof(text), "%.2f", static_cast<double>(*state.scale));
+        scale_ = std::strtof(text, nullptr);
+        if (scale_ < 0.01f)
+            scale_ = 0.01f;
+        if (scale_ > 10.0f)
+            scale_ = 10.0f;
+    }
+}
+
+FormBase* TESObjectREFR::resolve_owner(const FormRegistry& registry) const
+{
+    return hasOwner_ ? registry.find(owner_) : nullptr;
+}
+
+FormBase* TESObjectREFR::resolve_base(const FormRegistry& registry) const
+{
+    return base_ != 0 ? registry.find_bound_object(base_) : nullptr;
 }
 
 FormBase* construct_refr_record(void* memory, const void* record, std::size_t recordBytes)
 {
     auto fields = decode_refr(static_cast<const std::uint8_t*>(record), recordBytes);
-    // Load returns base != 0: a reference with no resolvable NAME is dropped.
-    if (!fields.error.empty() || fields.base == 0)
+    // Load returns base != 0 for a normal reference. A zero-length record is a deleted tombstone: the engine registers
+    // the id with no base and no cell membership, so it must construct here rather than be rejected.
+    if (!fields.error.empty())
+        return nullptr;
+    if (fields.base == 0 && recordBytes != 0)
         return nullptr;
     return new (memory) TESObjectREFR(std::move(fields));
 }

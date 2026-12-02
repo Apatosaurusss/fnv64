@@ -1,21 +1,92 @@
 #include "tes_object_stat.hpp"
+#include "tes_acoustic_space.hpp"
+#include "tes_actor_value.hpp"
+#include "tes_climate.hpp"
+#include "tes_combat_style.hpp"
+#include "tes_constructible.hpp"
+#include "tes_default_objects.hpp"
+#include "tes_effect_shader.hpp"
+#include "tes_effect_setting.hpp"
+#include "tes_enchantment.hpp"
+#include "tes_hair.hpp"
+#include "tes_idle_marker.hpp"
+#include "tes_image_space.hpp"
+#include "tes_impact_data.hpp"
+#include "tes_impact_data_set.hpp"
+#include "tes_land_texture.hpp"
+#include "tes_lev_creature.hpp"
+#include "tes_load_screen_type.hpp"
+#include "tes_lev_spell.hpp"
+#include "tes_media_set.hpp"
+#include "tes_message.hpp"
+#include "tes_music_type.hpp"
+#include "tes_note.hpp"
+#include "tes_object_alch.hpp"
+#include "tes_object_arma.hpp"
+#include "tes_object_armo.hpp"
+#include "tes_object_bptd.hpp"
+#include "tes_object_creature.hpp"
+#include "tes_object_expl.hpp"
+#include "tes_object_hdpt.hpp"
+#include "tes_object_imad.hpp"
+#include "tes_object_imod.hpp"
+#include "tes_object_ingr.hpp"
+#include "tes_object_lgtm.hpp"
+#include "tes_object_lvli.hpp"
+#include "tes_object_lvln.hpp"
+#include "tes_object_npc.hpp"
+#include "tes_object_proj.hpp"
+#include "tes_object_scol.hpp"
+#include "tes_object_weap.hpp"
+#include "tes_package.hpp"
+#include "tes_perk.hpp"
+#include "tes_quest.hpp"
+#include "tes_race.hpp"
+#include "tes_ragdoll.hpp"
+#include "tes_recipe.hpp"
+#include "tes_recipe_category.hpp"
+#include "tes_reputation.hpp"
+#include "tes_region.hpp"
+#include "tes_script_form.hpp"
+#include "tes_skill.hpp"
+#include "tes_sound.hpp"
+#include "tes_spell_item.hpp"
+#include "tes_texture_set.hpp"
+#include "tes_talking_activator.hpp"
+#include "tes_topic.hpp"
+#include "tes_water_form.hpp"
+#include "tes_weather.hpp"
+#include "tes_world_space.hpp"
 #include "tes_object_acti.hpp"
+#include "tes_object_addn.hpp"
+#include "tes_object_anio.hpp"
 #include "tes_object_ammo.hpp"
 #include "tes_object_ammo_effect.hpp"
 #include "tes_object_book.hpp"
 #include "tes_object_cell.hpp"
 #include "tes_object_cont.hpp"
+#include "tes_object_eczn.hpp"
+#include "tes_object_idle.hpp"
+#include "tes_object_land.hpp"
+#include "tes_object_pwat.hpp"
 #include "tes_object_clot.hpp"
 #include "tes_object_flor.hpp"
 #include "tes_object_flst.hpp"
 #include "tes_object_mstt.hpp"
 #include "tes_object_refr.hpp"
 #include "tes_object_term.hpp"
+#include "tes_load_screen.hpp"
 #include "tes_grass.hpp"
+#include "tes_health_stage.hpp"
 #include "tes_object_tree.hpp"
 #include "tes_object_door.hpp"
 #include "tes_global.hpp"
+#include "tes_camera_path.hpp"
+#include "tes_camera_shot.hpp"
+#include "tes_caravan_deck.hpp"
+#include "tes_debris.hpp"
 #include "tes_eyes.hpp"
+#include "tes_faction.hpp"
 #include "tes_furniture.hpp"
 #include "tes_menu_icon.hpp"
 #include "tes_voice_type.hpp"
@@ -166,6 +237,12 @@ void register_builtin_forms()
     register_form_constructor(32, sizeof(TESObjectSTAT), &construct_stat_record);
     register_global_form();
     register_acti_form();
+    register_addn_form();
+    register_eczn_form();
+    register_idle_form();
+    register_land_form();
+    register_pwat_form();
+    register_anio_form();
     register_ammo_form();
     register_ammo_effect_form();
     register_book_form();
@@ -176,16 +253,81 @@ void register_builtin_forms()
     register_key_form();
     register_ligh_form();
     register_misc_form();
+    register_camera_path_form();
+    register_camera_shot_form();
+    register_debris_form();
     register_eyes_form();
+    register_faction_form();
     register_flor_form();
     register_flst_form();
     register_mstt_form();
     register_grass_form();
     register_refr_form();
+    register_load_screen_form();
     register_term_form();
     register_tree_form();
     register_furniture_form();
     register_menu_icon_form();
     register_voice_type_form();
     register_class_form();
+    register_acoustic_space_form();
+    register_actor_value_form();
+    register_alch_form();
+    register_arma_form();
+    register_armo_form();
+    register_bptd_form();
+    register_climate_form();
+    register_combat_style_form();
+    register_constructible_form();
+    register_creature_form();
+    register_default_objects_form();
+    register_effect_shader_form();
+    register_effect_form();
+    register_enchantment_form();
+    register_expl_form();
+    register_hair_form();
+    register_idle_marker_form();
+    register_hdpt_form();
+    register_imad_form();
+    register_image_space_form();
+    register_imod_form();
+    register_impact_form();
+    register_impact_set_form();
+    register_ingr_form();
+    register_lgtm_form();
+    register_lvli_form();
+    register_lvln_form();
+    register_land_texture_form();
+    register_load_screen_type_form();
+    register_lvlc_form();
+    register_lvsp_form();
+    register_media_set_form();
+    register_message_form();
+    register_music_type_form();
+    register_note_form();
+    register_npc_form();
+    register_package_form();
+    register_perk_form();
+    register_quest_form();
+    register_ragdoll_form();
+    register_race_form();
+    register_recipe_form();
+    register_recipe_category_form();
+    register_reputation_form();
+    register_proj_form();
+    register_region_form();
+    register_scol_form();
+    register_script_form();
+    register_skill_form();
+    register_sound_form();
+    register_spell_form();
+    register_texture_set_form();
+    register_talking_activator_form();
+    register_topic_form();
+    register_water_form();
+    register_weap_form();
+    register_weather_form();
+    register_world_space_form();
+    register_caravan_deck_form();
+    register_health_stage_forms();
 }

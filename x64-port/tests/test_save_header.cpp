@@ -1,4 +1,6 @@
 #include "save_index.hpp"
+#include "tes_faction.hpp"
+#include "tes_object_refr.hpp"
 #include "test_support.hpp"
 
 TEST_CASE(saved_faction_reactions_round_trip_original_four_byte_count)
@@ -113,6 +115,87 @@ TEST_CASE(saved_base_form_flags_keep_unrelated_bits)
     CHECK_EQ(cursor, 2u);
 }
 
+TEST_CASE(restored_faction_applies_to_only_the_matching_live_form)
+{
+    constexpr FormId id = 0x01001234u;
+    RestoredFaction restored;
+    restored.formId = id;
+    restored.state.formFlags = 0x40002800u;
+    restored.state.faction.factionFlags = 0x42u;
+    restored.state.faction.reactions = {{0x02000008u, -1, 3}};
+    restored.crimeCounts = std::array<std::int32_t, 2>{7, -1};
+
+    TESFaction form;
+    form.set_form_id(id);
+    form.set_form_flags(0xffffffffu);
+    CHECK(apply_restored_faction(form, restored));
+    CHECK_EQ(form.form_flags(), 0xfffffbdfu);
+    CHECK_EQ(form.flags(), 0x42u);
+    CHECK_EQ(form.reactions().size(), 1u);
+    CHECK_EQ(form.reactions()[0].target, 0x02000008u);
+    CHECK_EQ(form.reactions()[0].reaction, -1);
+    CHECK_EQ(form.reactions()[0].fightReaction, 3);
+    CHECK_EQ(form.major_crime_count(), 7);
+    CHECK_EQ(form.minor_crime_count(), -1);
+
+    TESFaction wrong;
+    wrong.set_form_id(id + 1);
+    CHECK(!apply_restored_faction(wrong, restored));
+    CHECK_EQ(wrong.flags(), 0u);
+}
+
+TEST_CASE(saved_reference_flags_and_scale_apply_only_to_the_matching_live_form)
+{
+    SaveChangePayload change{};
+    change.header.type = kReferenceChangeType;
+    change.header.changeFlags = 0x11;
+    // TESForm flags and XSCL are serialized as little-endian dwords, each followed by '|'.
+    change.bytes = {0x60, 0x28, 0x91, 0x00, '|', 0x00, 0x00, 0x20, 0x40, '|'}; // scale 2.5f
+    const auto decoded = decode_saved_reference_change(change);
+    CHECK(decoded.error.empty());
+    CHECK(decoded.state.formFlags.has_value());
+    CHECK_EQ(*decoded.state.formFlags, 0x00912860u);
+    CHECK(decoded.state.scale.has_value());
+    CHECK_EQ(*decoded.state.scale, 2.5f);
+
+    constexpr FormId id = 0x0100abcd;
+    RestoredReference restored{id, decoded.state, {}};
+    TESObjectREFR form;
+    form.set_form_id(id);
+    form.set_form_flags(0xffffffffu);
+    CHECK(apply_restored_reference(form, restored));
+    CHECK_EQ(form.form_flags(), 0xffffffffu); // saved REFR mask was already present
+    CHECK_EQ(form.scale(), 2.5f);
+
+    TESObjectREFR wrong;
+    wrong.set_form_id(id + 1);
+    CHECK(!apply_restored_reference(wrong, restored));
+    CHECK_EQ(wrong.scale(), 1.0f);
+
+    RefrSaveState lowScale;
+    lowScale.scale = 0.005f;
+    form.apply_save_state(lowScale);
+    CHECK_EQ(form.scale(), 0.01f);
+    RefrSaveState highScale;
+    highScale.scale = 10.5f;
+    form.apply_save_state(highScale);
+    CHECK_EQ(form.scale(), 10.0f);
+}
+
+TEST_CASE(saved_reference_decoder_rejects_unported_fields_and_bad_spacers)
+{
+    SaveChangePayload change{};
+    change.header.type = kReferenceChangeType;
+    change.header.changeFlags = 0x20;
+    auto decoded = decode_saved_reference_change(change);
+    CHECK(!decoded.error.empty());
+
+    change.header.changeFlags = 0x10;
+    change.bytes = {0, 0, 0, 0, 0};
+    decoded = decode_saved_reference_change(change);
+    CHECK(!decoded.error.empty());
+}
+
 
 #include <array>
 #include <cstdint>
@@ -197,4 +280,27 @@ TEST_CASE(save_refs_pack_table_indexes_and_created_ids)
     CHECK_EQ(pack_save_ref(0xff000001).value()[2], 1);
     CHECK_EQ(pack_save_ref(0xff000000).value()[0], 0x80);
     CHECK_EQ(pack_save_ref(0xff800000).has_value(), false);
+}
+
+TEST_CASE(save_numeric_ids_match_reference_direct_and_mapped_paths)
+{
+    SaveNumericIdMap ids;
+    const FormId missing = 0x02001234;
+    const FormId live = 0x03005678;
+
+    // The reference map registers null FormID zero at construction, so the first missing ID gets index one.
+    CHECK_EQ(ids.add_form_id(0, false).value(), 0u);
+    CHECK_EQ(ids.add_form_id(missing, false).value(), 1u);
+    CHECK_EQ(ids.add_form_id(missing, false).value(), 1u);
+
+    // Existing forms pass through unchanged and do not consume a map index.
+    CHECK_EQ(ids.add_form_id(live, true).value(), live);
+    CHECK_EQ(ids.add_form_id(0x0400789au, false).value(), 2u);
+
+    CHECK_EQ(ids.get_form_id(1, false).value(), missing);
+    CHECK_EQ(ids.get_form_id(live, true).value(), live);
+    CHECK_EQ(ids.get_form_id(99, false).has_value(), false);
+
+    ids.reset();
+    CHECK_EQ(ids.add_form_id(missing, false).value(), 1u);
 }

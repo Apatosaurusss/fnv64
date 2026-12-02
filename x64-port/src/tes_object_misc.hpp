@@ -7,6 +7,8 @@
 #include "form_base.hpp"
 #include "tes_object_stat.hpp"   // BoundVolume (OBND parses identically for every bound object)
 
+class FormRegistry;
+
 // TESObjectMISC (form type 31), ported after STAT.
 //
 // Reference shape: TESBoundObject, TESFullName, TESModelTextureSwap, TESIcon, TESScriptableForm, TESValueForm,
@@ -28,6 +30,11 @@ struct MiscFields
     FormId pickupSound = 0;               // YNAM; BGSPickupPutdownSounds loads and saves it
     FormId putdownSound = 0;              // ZNAM; same component as YNAM
     std::string error;
+};
+
+struct MiscSoundResolution
+{
+    std::size_t missingSounds = 0;
 };
 
 // TESObjectMISC::Load (0x0051aaa0): EDID, OBND, FULL, MODL, ICON, MICO, SCRI, DEST/DSTD, YNAM, ZNAM, DATA, RNAM.
@@ -52,6 +59,8 @@ public:
     FormId looping_sound() const noexcept { return loopingSound_; }
     FormId pickup_sound() const noexcept { return pickupSound_; }
     FormId putdown_sound() const noexcept { return putdownSound_; }
+    // Sound-only portion of InitItem; resolve after record FormIDs are mapped to the active load order.
+    MiscSoundResolution resolve_sound_references(const FormRegistry& registry);
 
 private:
     std::string editorId_;

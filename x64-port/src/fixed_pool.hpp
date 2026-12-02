@@ -20,6 +20,10 @@ struct PoolSpec
 };
 
 // 8, 12, 16 ... 596. CreateMemoryPool rejects anything below 8, which is also the width of a free-list link on x64.
+//
+// reserveBytes is the pool's page budget, not a hard allocation limit: the reference commits pages from it until it is
+// spent and then spills the request to the general heap (MemoryManager::Allocate, 0x00aa3e40), so the table below is
+// copied verbatim and the port does the same.
 inline constexpr std::size_t kPoolCount = 37;
 inline constexpr PoolSpec kPoolSpecs[kPoolCount] = {
     {8, 0x600000},    {12, 0x500000},   {16, 0x400000},   {20, 0x400000},   {24, 0x800000},
@@ -40,7 +44,7 @@ inline constexpr PoolSpec kPoolSpecs[kPoolCount] = {
 class FixedPool
 {
 public:
-    explicit FixedPool(PoolSpec spec) noexcept;
+    explicit FixedPool(PoolSpec spec);
     ~FixedPool();
     FixedPool(const FixedPool&) = delete;
     FixedPool& operator=(const FixedPool&) = delete;
@@ -51,6 +55,7 @@ public:
     bool release(void* block) noexcept;
 
     bool owns(const void* block) const noexcept;
+    bool is_allocated(const void* block) const noexcept;
     // The charged size, which is the reference's block size.
     std::uint32_t block_size() const noexcept { return spec_.blockSize; }
     // On x64 the carving stride is rounded up to the free-list link width (8), so a 12-byte block occupies 16.
@@ -69,6 +74,7 @@ private:
     static constexpr std::size_t kAlignment = 8;   // the width of a free-list link on x64
 
     bool grow() noexcept;
+    bool slot_index(const void* block, std::size_t& index) const noexcept;
 
     PoolSpec spec_;
     VirtualPages pages_;
@@ -77,6 +83,7 @@ private:
     std::size_t committedPages_ = 0;
     std::size_t freeCount_ = 0;
     FreeBlock* freeHead_ = nullptr;
+    std::vector<std::uint64_t> allocatedBits_;
 };
 
 // Routes a request as MemoryManager::Allocate does: round to four bytes, take an exact pool if the table has one, then
@@ -86,6 +93,9 @@ class PooledAllocator
 {
 public:
     PooledAllocator();
+    // Test seam: build the routing table from a caller-supplied set, so a small pool can be exhausted without the
+    // six-megabyte reserve the shipped table uses.
+    PooledAllocator(const PoolSpec* specs, std::size_t count);
     ~PooledAllocator();
     PooledAllocator(const PooledAllocator&) = delete;
     PooledAllocator& operator=(const PooledAllocator&) = delete;

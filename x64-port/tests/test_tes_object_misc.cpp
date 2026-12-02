@@ -1,11 +1,15 @@
 #include "form_factory.hpp"
+#include "form_registry.hpp"
+#include "tes_grass.hpp"
 #include "tes_object_misc.hpp"
+#include "tes_sound.hpp"
 #include "test_support.hpp"
 
 #include <cstdint>
 #include <cstring>
 #include <new>
 #include <string>
+#include <utility>
 #include <vector>
 
 namespace
@@ -59,6 +63,16 @@ std::vector<std::uint8_t> data_chunk(std::int32_t value, float weight)
     std::memcpy(&bits, &weight, sizeof(bits));
     put_u32(data, bits);
     return data;
+}
+
+FormBase* make_test_sound(void* memory, void*)
+{
+    return new (memory) TESSound();
+}
+
+FormBase* make_test_grass(void* memory, void*)
+{
+    return new (memory) TESGrass();
 }
 } // namespace
 
@@ -191,4 +205,32 @@ TEST_CASE(misc_factory_refuses_a_malformed_record)
     const char* error = nullptr;
     CHECK(construct_form(31, memory, payload.data(), payload.size(), &error) == nullptr);
     CHECK(!std::string(error).empty());
+}
+
+TEST_CASE(misc_sound_references_resolve_without_pointer_storage)
+{
+    PooledAllocator allocator;
+    FormRegistry registry(allocator);
+    constexpr FormId soundId = 0x01000100u;
+    constexpr FormId wrongTypeId = 0x01000200u;
+    const auto soundHandle = registry.create(soundId, TESSound::kFormType, 0, sizeof(TESSound), &make_test_sound,
+                                               nullptr);
+    const auto wrongTypeHandle = registry.create(wrongTypeId, TESGrass::kFormType, 0, sizeof(TESGrass),
+                                                  &make_test_grass, nullptr);
+    CHECK(soundHandle != kInvalidHandle);
+    CHECK(wrongTypeHandle != kInvalidHandle);
+
+    MiscFields fields;
+    fields.loopingSound = soundId;
+    fields.pickupSound = wrongTypeId;
+    fields.putdownSound = 0x0100deadu;
+    TESObjectMISC misc(std::move(fields));
+    const auto result = misc.resolve_sound_references(registry);
+    CHECK_EQ(result.missingSounds, 2u);
+    CHECK_EQ(misc.looping_sound(), soundId);
+    CHECK_EQ(misc.pickup_sound(), 0u);
+    CHECK_EQ(misc.putdown_sound(), 0u);
+
+    CHECK(registry.destroy(wrongTypeHandle));
+    CHECK(registry.destroy(soundHandle));
 }

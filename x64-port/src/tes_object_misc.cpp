@@ -6,7 +6,9 @@
 #include <utility>
 
 #include "form_factory.hpp"
+#include "form_registry.hpp"
 #include "plugin_header.hpp"
+#include "tes_sound.hpp"
 
 namespace
 {
@@ -55,6 +57,19 @@ TESObjectMISC::TESObjectMISC(MiscFields fields)
       loopingSound_(fields.loopingSound), pickupSound_(fields.pickupSound), putdownSound_(fields.putdownSound)
 {
     set_form_type(kFormType);
+}
+
+MiscSoundResolution TESObjectMISC::resolve_sound_references(const FormRegistry& registry)
+{
+    MiscSoundResolution result;
+    FormId* sounds[] = {&loopingSound_, &pickupSound_, &putdownSound_};
+    for (auto* id : sounds)
+        if (*id != 0 && registry.find_as<TESSound>(*id) == nullptr)
+        {
+            *id = 0;
+            ++result.missingSounds;
+        }
+    return result;
 }
 
 MiscFields decode_misc(const std::uint8_t* payload, std::size_t size)

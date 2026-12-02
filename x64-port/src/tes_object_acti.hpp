@@ -7,6 +7,8 @@
 #include "form_base.hpp"
 #include "tes_object_stat.hpp"   // BoundVolume, shared with STAT
 
+class FormRegistry;
+
 // TESObjectACTI (form type 21).
 //
 // Reference shape: TESBoundAnimObject, TESFullName, TESModelTextureSwap, TESScriptableForm, BGSDestructibleObjectForm,
@@ -35,6 +37,13 @@ struct ActiFields
     std::string error;
 };
 
+struct ActiReferenceResolution
+{
+    bool missingScript = false;
+    std::size_t missingSounds = 0;
+    std::size_t missingWaterForms = 0;
+};
+
 // Load's switch: EDID, OBND, FULL, MODL (MODT/MODD/MOSD/MODS are model data, not paths), SCRI, DEST/DSTD (dropped until
 // the destruction component exists), SNAM, VNAM, INAM, WNAM, RNAM and XATO. Unknown tags are ignored, as the reference
 // has no default case. A fixed-size chunk shorter than its reader is an error rather than a default.
@@ -58,6 +67,8 @@ public:
     FormId water_form() const noexcept { return waterForm_; }
     FormId radio_station() const noexcept { return radioStation_; }
     const std::string& activation_prompt() const noexcept { return activationPrompt_; }
+    // Resolves script, sound, and water links covered by InitItem; call after FormIDs are remapped to load order.
+    ActiReferenceResolution resolve_sound_and_water_references(const FormRegistry& registry);
 
 private:
     std::string model_;

@@ -43,6 +43,23 @@ The reference list is `this + 0xac`, prepended through `FUN_005ae3d0`. Persisten
 fixed map (`+0x50`) or mobile list (`+0x60`). Attached references register in `BGSLoadedReferenceCollection`
 (`0x00526f20`); the cell's loaded-data block (`+0xc4`) holds the ref-to-id map.
 
+### REFR extra-data fields carried by the x64 reader
+
+The annotated `TESObjectREFR::Load` lives in `src/fallout_shared/tesobjectrefr_ctx2_variant.cpp` (`@fnv 0x0055af90`);
+`build/units.json` binds that address to `TESObjectREFR_LoadProxy`. This variant reads NAME, XSCL and DATA itself, then
+delegates XESP, XOWN and XRNK to `ExtraDataList::Load` (`0x004144a0`). The x64 reader retains XESP's enable-parent ID,
+XOWN's 32-bit owner FormID and XRNK's signed rank as fixed-width data. The owner can be resolved on demand through the
+live `FormRegistry`; the REFR retains only the serialized ID, so deletion naturally makes later lookups return null.
+NAME is also stored as a FormID. `resolve_base` performs an on-demand registry lookup and checks the type against the
+reference class hierarchy's TESBoundObject-derived types, matching the original loader's `dynamic_cast` gate. Neither
+link caches a native pointer, so deletion naturally makes a later lookup return null. This is lookup support; the x64
+data-handler still does not load and construct the complete linked world. The REFR reader does not copy
+the original 32-bit `ExtraOwnership` / `ExtraRank` layouts. One variant ambiguity remains: PDB labels `0x004198a0`
+`ExtraDataList::SetRank`, while the local body at that address describes `ExtraTeleport`; the port retains only XRNK's
+wire integer until that target type is resolved. XOWN/XRNK use `ReadChunkInt` semantics: short chunks keep
+zero-filled trailing bytes; oversized chunks copy three bytes and zero the fourth, as `TESFile::GetChunkData`
+(`0x00472890`) does. Unit cases check decode, the x64 object's fields, reset, and both chunk boundaries.
+
 ## Cell buffer and grid
 
 `TES` (`0xc4` bytes) owns the grid and the buffers: `+0x08` grid array, `+0x24`/`+0x28` current grid X/Y, `+0x2c`/`+0x30`

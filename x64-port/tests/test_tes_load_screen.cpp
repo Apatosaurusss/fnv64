@@ -72,7 +72,8 @@ TEST_CASE(decode_load_screen_reads_the_reference_tags)
     put_tag(payload, "LNAM", location(0, 0x00012346, 0x0badf00d));
     put_tag(payload, "WMI1", u32(0x00012347));
     put_tag(payload, "FNAM", std::vector<std::uint8_t>{});
-    put_tag(payload, "XXXX", text("ignored"));
+    // XXXX is the subrecord extended-size sentinel in this reader, so use an ordinary unhandled tag here.
+    put_tag(payload, "ANAM", text("ignored"));
 
     const auto fields = decode_load_screen(payload.data(), payload.size());
     CHECK(fields.error.empty());
@@ -128,6 +129,22 @@ TEST_CASE(decode_load_screen_rejects_short_fixed_size_chunks)
         const auto fields = decode_load_screen(payload.data(), payload.size());
         CHECK(!fields.error.empty());
     }
+}
+
+// The FNV LSCR switch has no rotation or zoom case. ONAM/ZNAM (FO4) and RNAM/SNAM (Skyrim) are ordinary unknown tags
+// here, so they are skipped rather than read at an invented width.
+TEST_CASE(decode_load_screen_skips_foreign_rotation_zoom_tags)
+{
+    std::vector<std::uint8_t> payload;
+    put_tag(payload, "ONAM", std::vector<std::uint8_t>(4, 0));
+    put_tag(payload, "ZNAM", std::vector<std::uint8_t>(8, 0));
+    put_tag(payload, "RNAM", std::vector<std::uint8_t>(6, 0));
+    put_tag(payload, "SNAM", std::vector<std::uint8_t>(4, 0));
+
+    const auto fields = decode_load_screen(payload.data(), payload.size());
+    CHECK(fields.error.empty());
+    CHECK(fields.locations.empty());
+    CHECK_EQ(fields.loadScreenType, 0u);
 }
 
 TEST_CASE(load_screen_constructs_through_the_factory)

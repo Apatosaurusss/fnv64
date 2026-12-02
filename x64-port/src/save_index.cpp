@@ -1,5 +1,7 @@
 #include "save_index.hpp"
 #include "read_only_file.hpp"
+#include "tes_faction.hpp"
+#include "tes_object_refr.hpp"
 
 #include <algorithm>
 #include <cstring>
@@ -276,6 +278,42 @@ SaveChangeIndex read_save_changes(ReadOnlyFile& input, const SaveIndex& save, bo
         return {{}, "Change-form records do not fill the declared section"};
     return result;
 }
+}
+
+void SaveNumericIdMap::reset(bool zeroFormExists)
+{
+    formToNumericId_.clear();
+    numericIdToForm_.clear();
+    nextIndex_ = 0;
+    (void)add_form_id(0, zeroFormExists);
+}
+
+std::optional<std::uint32_t> SaveNumericIdMap::add_form_id(FormId formId, bool formIdExists)
+{
+    // BGSSaveLoadFormIDMap::AddFormID (0x00846c90) returns live IDs unchanged before consulting its maps.
+    if (formIdExists)
+        return formId;
+    if (const auto found = formToNumericId_.find(formId); found != formToNumericId_.end())
+        return found->second;
+
+    // Packed change-form headers reserve bit 0x800000 for IDs created in the save.
+    constexpr std::uint32_t maxMappedId = 0x007fffff;
+    if (nextIndex_ > maxMappedId)
+        return std::nullopt;
+    const auto index = nextIndex_++;
+    formToNumericId_.emplace(formId, index);
+    numericIdToForm_.emplace(index, formId);
+    return index;
+}
+
+std::optional<FormId> SaveNumericIdMap::get_form_id(std::uint32_t numericId, bool formIdExists) const
+{
+    // BGSSaveLoadFormIDMap::GetFormID (0x00846d20) uses direct-ID-first, then inverse-map lookup.
+    if (formIdExists)
+        return numericId;
+    if (const auto found = numericIdToForm_.find(numericId); found != numericIdToForm_.end())
+        return found->second;
+    return std::nullopt;
 }
 
 SaveChangeIndex index_save_changes(const std::string& path, bool verifyEncodedHeaders)
@@ -649,7 +687,7 @@ RestoredFaction restore_saved_faction(const std::string& savePath, FormId savedI
                                      const std::vector<std::string>& activePaths)
 {
     const auto fail = [](std::string error) -> RestoredFaction {
-        return {{}, {}, 0, std::move(error)};
+        return {{}, 0, {}, 0, std::move(error)};
     };
     if (savedId == 0 || is_created_form_id(savedId))
         return fail("Faction restore requires a plugin FormID");
@@ -664,6 +702,7 @@ RestoredFaction restore_saved_faction(const std::string& savePath, FormId savedI
         return fail(activeId.error);
 
     RestoredFaction result;
+    result.formId = *activeId.formId;
     result.state = load_plugin_faction(activePaths, *activeId.formId);
     if (!result.state.error.empty())
         return fail(result.state.error);
@@ -708,4 +747,118 @@ RestoredFaction restore_saved_faction(const std::string& savePath, FormId savedI
         ++result.changesApplied;
     }
     return result;
+}
+
+bool apply_restored_faction(TESFaction& form, const RestoredFaction& restored)
+{
+    if (!restored.error.empty() || restored.formId == 0 || form.form_type() != TESFaction::kFormType ||
+        form.form_id() != restored.formId || !restored.state.error.empty() ||
+        !restored.state.faction.error.empty())
+        return false;
+
+    FactionSaveState state;
+    state.formFlags = restored.state.formFlags;
+    state.factionFlags = restored.state.faction.factionFlags;
+    state.reactions.emplace();
+    state.reactions->reserve(restored.state.faction.reactions.size());
+    for (const auto& reaction : restored.state.faction.reactions)
+        state.reactions->push_back({reaction.target, reaction.reaction, reaction.fightReaction});
+    state.crimeCounts = restored.crimeCounts;
+    form.apply_save_state(state);
+    return true;
+}
+
+RestoredReference restore_saved_reference(const std::string& savePath, FormId savedId,
+                                          const std::vector<std::string>& activePaths)
+{
+    const auto fail = [](std::string error) -> RestoredReference {
+        RestoredReference result;
+        result.error = std::move(error);
+        return result;
+    };
+    if (savedId == 0 || is_created_form_id(savedId))
+        return fail("Reference restore requires a plugin FormID");
+
+    std::vector<std::string> activeNames;
+    activeNames.reserve(activePaths.size());
+    for (const auto& path : activePaths)
+        activeNames.push_back(std::filesystem::u8path(path).filename().u8string());
+    ReadOnlyFile input(std::filesystem::u8path(savePath));
+    const auto save = read_save_index(input, {});
+    const auto activeId = remap_save_form(save, activeNames, savedId);
+    if (!activeId.formId)
+        return fail(activeId.error);
+
+    RestoredReference result;
+    result.formId = *activeId.formId;
+    std::vector<SaveChangePayload> changes;
+    const auto scan = read_save_changes(input, save, false, savedId, &changes);
+    if (!scan.error.empty())
+        return fail(scan.error);
+    for (const auto& change : changes)
+    {
+        const auto decoded = decode_saved_reference_change(change);
+        if (!decoded.error.empty())
+            return fail(decoded.error);
+        if (decoded.state.formFlags)
+            result.state.formFlags = decoded.state.formFlags;
+        if (decoded.state.scale)
+            result.state.scale = decoded.state.scale;
+        ++result.changesApplied;
+    }
+    return result;
+}
+
+SavedReferenceChange decode_saved_reference_change(const SaveChangePayload& change)
+{
+    constexpr std::uint32_t kFlags = 0x1u;
+    constexpr std::uint32_t kScale = 0x10u;
+    SavedReferenceChange result;
+    if (change.header.type != kReferenceChangeType)
+    {
+        result.error = "Change form is not a REFR";
+        return result;
+    }
+    if ((change.header.changeFlags & ~(kFlags | kScale)) != 0)
+    {
+        result.error = "REFR change contains unsupported extra-data, inventory, or header-only state";
+        return result;
+    }
+
+    std::size_t cursor = 0;
+    std::uint32_t flags = 0;
+    if ((change.header.changeFlags & kFlags) != 0)
+    {
+        if (!apply_saved_base_form_flags(change, cursor, true, flags))
+        {
+            result.error = "Invalid REFR base flags field";
+            return result;
+        }
+        result.state.formFlags = flags;
+    }
+    if ((change.header.changeFlags & kScale) != 0)
+    {
+        if (!saved_field_fits(change, cursor, 4))
+        {
+            result.error = "Invalid REFR scale field";
+            return result;
+        }
+        const auto bits = read_le(change.bytes.data() + cursor, 4);
+        float scale = 0.0f;
+        std::memcpy(&scale, &bits, sizeof(scale));
+        result.state.scale = scale;
+        cursor += 5;
+    }
+    if (cursor != change.bytes.size())
+        result.error = "REFR change has unconsumed payload bytes";
+    return result;
+}
+
+bool apply_restored_reference(TESObjectREFR& form, const RestoredReference& restored)
+{
+    if (!restored.error.empty() || restored.formId == 0 || form.form_type() != 58 ||
+        form.form_id() != restored.formId)
+        return false;
+    form.apply_save_state(restored.state);
+    return true;
 }

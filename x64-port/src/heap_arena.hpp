@@ -75,6 +75,7 @@ private:
     static std::size_t total_of(const Header* header) noexcept;
     static Header* next_of(Header* header) noexcept;
 
+    Header* find_block(const void* memory) const noexcept;
     Header* find_free(std::size_t payload) noexcept;
     void insert_free(Header* block) noexcept;
     void remove_free(Header* block) noexcept;

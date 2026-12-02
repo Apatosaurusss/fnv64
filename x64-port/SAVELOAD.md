@@ -74,8 +74,31 @@ moved; fixed sizes `0x1b`, `0x1f`, `0x22`), then change data in this order (`tes
 5. A deferred sub-buffer (`QueueSubBuffer` `0x0084a810`) when `& 0x10000000`.
 6. Flag-only changes (`& 0x400000`, `& 0x200000`) that consume no bytes.
 
+The x64 change-form writer currently emits the first two REFR payloads: base form flags (`0x1`) and scale (`0x10`), in
+this order. It preserves `0x200000` and `0x400000` in the header with no payload, as the reference `SaveGame` does. It
+rejects other REFR flags until their extra-data, inventory, and deferred-buffer payloads are represented; this prevents
+writing a shorter, invalid form while appearing successful. The two header-only flags' load-time state transitions
+remain outside this serializer. `decode_saved_reference_change` reads only base flags and scale; it rejects the other
+flags and any trailing payload bytes. `apply_restored_reference` requires the resolved live REFR FormID to match, merges
+the reference save mask, and follows `TESObjectREFR::SetScale`'s two-decimal conversion and 0.01–10.0 clamp. This is a
+field-level helper, not a complete saved-reference restore or initial-location loader. The
+`--restore-save-reference` diagnostic resolves a plugin FormID from the save's plugin order into the supplied active
+order, then gathers these supported fields from that form's change records. It rejects save-created references and
+records that use unsupported extra-data, inventory, deferred, or header-only flags. No local `.fos` save was available
+for a positive end-to-end command run, so this path currently has unit and build evidence only.
+
 **`TESGlobal`** does not override `LoadGame`; globals are restored by `BGSSaveLoadGlobalData::LoadGlobals`
 (`0x0084cd40`): `ReadElementCount()`, then per entry a 3-byte FormID and a 4-byte float value.
+
+FACT save output follows the same order as its `LoadGame`: base form flags (`0x1`), reactions (`0x4`), faction flags
+(`0x2`), then major/minor crime counts (`0x80000000`). Each field keeps its literal `|` separator, reaction IDs remain
+packed 24-bit save references, and the decoder's head insertion means the writer reverses the in-memory list to match
+the original wire order.
+
+The x64 `TESFaction` now stores both signed 32-bit crime counters and applies the save mask to form flags while preserving
+unrelated bits. `apply_restored_faction` transfers the fully remapped `RestoredFaction` state only to the matching live
+type-8 FormID. The full plugin/save load is still a diagnostic path; this helper does not claim whole-game data-handler
+integration.
 
 ## Blockers
 
@@ -87,11 +110,20 @@ moved; fixed sizes `0x1b`, `0x1f`, `0x22`), then change data in this order (`tes
   per-type dispatch depends on offset 0 of the live object.
 - **32-bit runtime**: `operator new`/`delete`, `__RTDynamicCast` (`0x00ec43fb`) with x86 RTTI descriptors, `/GS` cookie.
 
-## Two things this says about code already in the tree
+## Numeric FormID map status
 
-1. **`pack_save_ref` is too simple.** The engine treats a value as a direct FormID when
-   `g_dataHandler->FormIDExists(value)` is true, and only otherwise as a `value - 1` table index
-   (`bgssaveloadformidmap.cpp:150-158`); bit `0x800000` marks a created ID. `x64-port/src/save_index.cpp:270-298`
-   always subtracts one for table indices and never performs the `FormIDExists` check.
-2. **`SetForm`'s binding is unreliable.** `units.json` binds it to `0x007037c0`, an address also used by an unrelated UI
-   function. Per `ALIASES.md`, that is a case for the probe, not for a port.
+The reference `BGSSaveLoadFormIDMap::AddFormID` (`0x00846c90`, `src/fallout/misc/saveload/bgssaveloadformidmap.cpp`)
+returns a FormID unchanged when `TESDataHandler::FormIDExists` succeeds; otherwise it reuses or allocates an insertion-
+order index. `GetFormID` (`0x00846d20`) applies the same direct-ID check, then looks up the inverse map. The constructor
+registers FormID zero first. `BGSNumericIDIndex::SetNumericID` (`0x00853570`, `bgssaveloadstructs.cpp`) packs that result
+into the three-byte reference and sets `0x800000` when its high byte is `0xFF`.
+
+`x64-port/src/save_index.cpp` models direct-ID and mapped-index behavior in `SaveNumericIdMap`, with `FormIDExists`
+supplied explicitly instead of reading a 32-bit global. `resolve_save_numeric_ref` applies the reference's created-ID
+marker and returns the low 24-bit header value. Tests cover the zero sentinel, stable repeated IDs, direct FormID
+pass-through, inverse lookup, reset and three-byte encoding. This is not yet wired to a live x64 data-handler or full
+save-game walk; `resolve_save_ref` remains a separate table-backed diagnostic save helper. Do not treat these tools as
+proof of complete save compatibility.
+
+**`SetForm`'s binding remains unreliable.** `units.json` binds it to `0x007037c0`, an address also used by an unrelated
+UI function. Per `ALIASES.md`, that is a case for the probe, not for a port.

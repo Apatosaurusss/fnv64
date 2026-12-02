@@ -351,6 +351,28 @@ int main(int argc, char** argv)
                       << (*faction.crimeCounts)[1] << '\n';
         return 0;
     }
+    if (argc >= 5 && command == "--restore-save-reference")
+    {
+        FormId id{};
+        if (!parse_form_id(argv[3], id))
+        {
+            std::cerr << "Expected a 32-bit hexadecimal FormID\n";
+            return 2;
+        }
+        const auto reference = restore_saved_reference(argv[2], id, {argv + 4, argv + argc});
+        if (!reference.error.empty())
+        {
+            std::cerr << reference.error << '\n';
+            return 1;
+        }
+        std::cout << "Decoded " << reference.changesApplied << " reference changes in memory\n"
+                  << "Active FormID: 0x" << std::hex << reference.formId << std::dec << '\n';
+        if (reference.state.formFlags)
+            std::cout << "Form flags: 0x" << std::hex << *reference.state.formFlags << std::dec << '\n';
+        if (reference.state.scale)
+            std::cout << "Scale: " << *reference.state.scale << '\n';
+        return 0;
+    }
 
     if (argc == 3 && command == "--verify-save-factions")
     {
@@ -904,7 +926,7 @@ int main(int argc, char** argv)
         registry.flush_deletions();
         std::cout << "destroyed " << destroyed << " forms, arena live bytes " << registry.arena().live_bytes()
                   << '\n';
-        return destroyed == loaded && registry.arena().live_bytes() == 0 ? 0 : 1;
+        return failed == 0 && destroyed == loaded && registry.arena().live_bytes() == 0 ? 0 : 1;
     }
 
     if (argc == 3 && command == "--check-ported-forms")
@@ -964,6 +986,8 @@ int main(int argc, char** argv)
                 continue;
             }
             ++decoded[type];
+            // Explicit destructor call through the base pointer: virtual, so the most-derived destructor runs and
+            // no deallocation happens (the storage belongs to the caller).
             form->~FormBase();
         }
 
@@ -994,7 +1018,7 @@ int main(int argc, char** argv)
             return 1;
         }
         std::cout << "plugins: " << stats.plugins << ", STAT records: " << stats.records
-                  << ", created: " << stats.created << ", overrides: " << stats.overrides
+                  << ", created: " << stats.created << ", overrides: " << stats.overrides << ", deleted: " << stats.deleted << ", partial: " << stats.partial
                   << ", failed: " << stats.failed << ", type mismatches: " << stats.typeMismatches
                   << ", reserved ids: " << stats.reservedIds << '\n';
         if (!stats.firstError.empty())
@@ -1008,7 +1032,10 @@ int main(int argc, char** argv)
         registry.flush_deletions();
         std::cout << "destroyed " << destroyed << " forms, arena live bytes " << registry.arena().live_bytes()
                   << '\n';
-        return registry.live_forms() == 0 && registry.arena().live_bytes() == 0 ? 0 : 1;
+        return stats.failed == 0 && stats.typeMismatches == 0 && registry.live_forms() == 0 &&
+                       registry.arena().live_bytes() == 0
+                   ? 0
+                   : 1;
     }
 
     if (argc == 4 && command == "--index-forms")
@@ -1050,7 +1077,7 @@ int main(int argc, char** argv)
         };
 
         FormRegistry registry;
-        std::size_t records = 0, loaded = 0, failed = 0;
+        std::size_t records = 0, loaded = 0, failed = 0, duplicates = 0;
         std::string firstError;
         std::string sample;
 
@@ -1067,6 +1094,11 @@ int main(int argc, char** argv)
                     firstError = payload.error;
                 continue;
             }
+            if (registry.find(record.formId))
+            {
+                ++duplicates;
+                continue;
+            }
             FormJob job{payload.bytes.data(), payload.bytes.size(), construct};
             const auto flags = loaded_form_flags(record.flags, false, fileIsMaster, true);
             const auto handle = registry.create(record.formId, formType, flags, portSize, run, &job);
@@ -1074,7 +1106,11 @@ int main(int argc, char** argv)
             {
                 ++failed;
                 if (firstError.empty())
-                    firstError = "constructor rejected the record";
+                {
+                    char reason[96];
+                    std::snprintf(reason, sizeof(reason), "constructor rejected record 0x%08x", record.formId);
+                    firstError = reason;
+                }
                 continue;
             }
             ++loaded;
@@ -1087,7 +1123,8 @@ int main(int argc, char** argv)
             }
         }
 
-        std::cout << sig << " records: " << records << ", loaded " << loaded << ", failed " << failed << '\n';
+        std::cout << sig << " records: " << records << ", loaded " << loaded << ", failed " << failed
+                  << ", duplicates " << duplicates << '\n';
         if (!firstError.empty())
             std::cout << "first failure: " << firstError << '\n';
         if (!sample.empty())
@@ -1100,7 +1137,7 @@ int main(int argc, char** argv)
         registry.flush_deletions();
         std::cout << "destroyed " << destroyed << " forms, arena live bytes " << registry.arena().live_bytes()
                   << '\n';
-        return destroyed == loaded && registry.arena().live_bytes() == 0 ? 0 : 1;
+        return failed == 0 && destroyed == loaded && registry.arena().live_bytes() == 0 ? 0 : 1;
     }
 
     if (argc >= 4 && command == "--find-loaded-form")
@@ -1619,6 +1656,7 @@ int main(int argc, char** argv)
                   << "       fnv64_x64 --read-save-changes <save.fos> <hex-form-id> [active-plugin-names...]\n"
                   << "       fnv64_x64 --verify-save-factions <save.fos>\n"
                   << "       fnv64_x64 --restore-save-faction <save.fos> <hex-form-id> <plugins-in-order...>\n"
+                  << "       fnv64_x64 --restore-save-reference <save.fos> <hex-form-id> <plugins-in-order...>\n"
                   << "       fnv64_x64 --check-virtual-pages\n"
                   << "       fnv64_x64 --check-crash-dump\n"
                   << "       fnv64_x64 --remap-save-form <save.fos> <hex-form-id> <active-plugin-names...>\n"

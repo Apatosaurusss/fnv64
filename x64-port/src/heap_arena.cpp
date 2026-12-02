@@ -225,9 +225,9 @@ void* HeapArena::allocate(std::size_t bytes) noexcept
 
 bool HeapArena::deallocate(void* memory) noexcept
 {
-    if (!owns(memory))
+    Header* block = find_block(memory);
+    if (!block)
         return false;
-    auto* block = reinterpret_cast<Header*>(static_cast<std::byte*>(memory) - kHeaderSize);
     if (block->sizeAndFlags & kFreeFlag)
         return false;
 
@@ -298,8 +298,29 @@ bool HeapArena::owns(const void* memory) const noexcept
 {
     if (!memory || !pages_.base())
         return false;
-    return static_cast<const std::byte*>(memory) >= pages_.base() + kHeaderSize &&
-           static_cast<const std::byte*>(memory) < pages_.base() + used_;
+    const auto base = reinterpret_cast<std::uintptr_t>(pages_.base());
+    const auto address = reinterpret_cast<std::uintptr_t>(memory);
+    if (address < base)
+        return false;
+    const auto offset = address - base;
+    return offset >= kHeaderSize && offset < used_;
+}
+
+HeapArena::Header* HeapArena::find_block(const void* memory) const noexcept
+{
+    if (!owns(memory))
+        return nullptr;
+    const auto address = reinterpret_cast<std::uintptr_t>(memory);
+    for (Header* block = head_; block;)
+    {
+        const auto payload = reinterpret_cast<std::uintptr_t>(block) + kHeaderSize;
+        if (payload == address)
+            return block;
+        if (block == tail_)
+            break;
+        block = next_of(block);
+    }
+    return nullptr;
 }
 
 bool HeapArena::check_chain() const noexcept
@@ -321,7 +342,8 @@ bool HeapArena::check_chain() const noexcept
 
 std::size_t HeapArena::size_of(const void* memory) const noexcept
 {
-    if (!owns(memory))
+    const Header* block = find_block(memory);
+    if (!block || (block->sizeAndFlags & kFreeFlag))
         return 0;
-    return payload_of(reinterpret_cast<const Header*>(static_cast<const std::byte*>(memory) - kHeaderSize));
+    return payload_of(block);
 }

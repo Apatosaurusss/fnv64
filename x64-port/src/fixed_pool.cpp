@@ -1,6 +1,9 @@
 #include "fixed_pool.hpp"
 
-FixedPool::FixedPool(PoolSpec spec) noexcept : spec_(spec), pages_(spec.reserveBytes)
+#include <limits>
+
+FixedPool::FixedPool(PoolSpec spec)
+    : spec_(spec), pages_(spec.reserveBytes)
 {
     // The reference carves at the block size because a free-list link is 4 bytes there. On x64 the link is 8 bytes, so
     // a 12-byte block would put an 8-byte pointer at 12, 24, 36 ... and leave every odd block 4-byte aligned. The
@@ -12,6 +15,10 @@ FixedPool::FixedPool(PoolSpec spec) noexcept : spec_(spec), pages_(spec.reserveB
     blocksPerPage_ = pages_.page_size() / stride_;
     if (blocksPerPage_ == 0)
         blocksPerPage_ = 1;
+
+    const std::size_t reservedPages = pages_.page_size() ? pages_.capacity() / pages_.page_size() : 0;
+    const std::size_t reservedBlocks = reservedPages * blocksPerPage_;
+    allocatedBits_.resize((reservedBlocks + 63) / 64);
 }
 
 FixedPool::~FixedPool() = default;
@@ -44,13 +51,37 @@ void* FixedPool::allocate() noexcept
     FreeBlock* block = freeHead_;
     freeHead_ = block->next;
     --freeCount_;
+    std::size_t index = 0;
+    if (!slot_index(block, index))
+    {
+        block->next = freeHead_;
+        freeHead_ = block;
+        ++freeCount_;
+        return nullptr;
+    }
+    const auto bit = std::uint64_t{1} << (index % 64);
+    auto& word = allocatedBits_[index / 64];
+    if (word & bit)
+    {
+        block->next = freeHead_;
+        freeHead_ = block;
+        ++freeCount_;
+        return nullptr;
+    }
+    word |= bit;
     return block;
 }
 
 bool FixedPool::release(void* block) noexcept
 {
-    if (!owns(block))
+    std::size_t index = 0;
+    if (!slot_index(block, index))
         return false;
+    const auto bit = std::uint64_t{1} << (index % 64);
+    auto& word = allocatedBits_[index / 64];
+    if ((word & bit) == 0)
+        return false;
+    word &= ~bit;
     auto* node = static_cast<FreeBlock*>(block);
     node->next = freeHead_;
     freeHead_ = node;
@@ -60,20 +91,51 @@ bool FixedPool::release(void* block) noexcept
 
 bool FixedPool::owns(const void* block) const noexcept
 {
-    if (!block)
+    if (!block || !pages_.base())
         return false;
-    const auto* bytes = static_cast<const std::byte*>(block);
+    const auto base = reinterpret_cast<std::uintptr_t>(pages_.base());
+    const auto address = reinterpret_cast<std::uintptr_t>(block);
+    if (address < base)
+        return false;
     // Pages are committed in order from the base, so the committed range is contiguous.
-    return bytes >= pages_.base() && bytes < pages_.base() + committedPages_ * pages_.page_size();
+    return address - base < committedPages_ * pages_.page_size();
 }
 
-PooledAllocator::PooledAllocator() : heap_(64 * 1024 * 1024, 256 * 1024)
+bool FixedPool::slot_index(const void* block, std::size_t& index) const noexcept
 {
-    for (std::size_t i = 0; i < kPoolCount; ++i)
+    if (!owns(block) || stride_ == 0 || pages_.page_size() == 0)
+        return false;
+    const auto base = reinterpret_cast<std::uintptr_t>(pages_.base());
+    const auto address = reinterpret_cast<std::uintptr_t>(block);
+    const auto offset = address - base;
+    const auto pageOffset = offset % pages_.page_size();
+    if (pageOffset >= blocksPerPage_ * stride_ || pageOffset % stride_ != 0)
+        return false;
+    index = (offset / pages_.page_size()) * blocksPerPage_ + pageOffset / stride_;
+    return index / 64 < allocatedBits_.size();
+}
+
+bool FixedPool::is_allocated(const void* block) const noexcept
+{
+    std::size_t index = 0;
+    if (!slot_index(block, index))
+        return false;
+    return (allocatedBits_[index / 64] & (std::uint64_t{1} << (index % 64))) != 0;
+}
+
+PooledAllocator::PooledAllocator() : PooledAllocator(kPoolSpecs, kPoolCount) {}
+
+PooledAllocator::PooledAllocator(const PoolSpec* specs, std::size_t count)
+    : heap_(512 * 1024 * 1024, 1024 * 1024)
+{
+    // The heap reserves address space and commits pages on demand, so the reservation is not resident memory. It has to
+    // be this large because a whole master spills tens of megabytes of references and cells past their pool budgets.
+    for (std::size_t i = 0; i < count; ++i)
     {
-        auto* pool = new FixedPool(kPoolSpecs[i]);
+        auto* pool = new FixedPool(specs[i]);
         pools_.push_back(pool);
-        by_size_[kPoolSpecs[i].blockSize / 4] = pool;
+        if (specs[i].blockSize / 4 <= kLargestPooledSize / 4)
+            by_size_[specs[i].blockSize / 4] = pool;
     }
 }
 
@@ -89,7 +151,12 @@ std::size_t PooledAllocator::round_size(std::size_t bytes) noexcept
     // rounded up to four.
     if (bytes <= 8)
         return 8;
-    return (bytes & 7u) == 0 ? bytes : (bytes + 3u) & ~std::size_t{3};
+    if ((bytes & 7u) == 0)
+        return bytes;
+    // Do not let four-byte rounding wrap a huge request into a small pool allocation.
+    if (bytes > std::numeric_limits<std::size_t>::max() - 3)
+        return std::numeric_limits<std::size_t>::max();
+    return (bytes + 3u) & ~std::size_t{3};
 }
 
 FixedPool* PooledAllocator::pool_for(std::size_t bytes) noexcept
@@ -123,7 +190,11 @@ FixedPool* PooledAllocator::pool_for(std::size_t bytes) noexcept
 void* PooledAllocator::allocate(std::size_t bytes) noexcept
 {
     if (FixedPool* pool = pool_for(bytes))
-        return pool->allocate();
+        if (void* block = pool->allocate())
+            return block;
+
+    // The reference pool is a budget, not a limit: when its pages are spent MemoryManager::Allocate (0x00aa3e40)
+    // hands the request to the general heap, which is why a whole master can be loaded without over-reserving pools.
     return heap_.allocate(round_size(bytes));
 }
 
@@ -153,6 +224,6 @@ std::size_t PooledAllocator::size_of(const void* memory) const noexcept
         return 0;
     for (const auto* pool : pools_)
         if (pool->owns(memory))
-            return pool->block_size();
+            return pool->is_allocated(memory) ? pool->block_size() : 0;
     return heap_.size_of(memory);
 }

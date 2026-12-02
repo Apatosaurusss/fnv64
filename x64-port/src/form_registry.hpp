@@ -42,9 +42,18 @@ public:
     bool override_form(FormHandle handle, std::uint8_t formType, std::uint32_t flags, const FormOverride& ops,
                        void* user);
 
+    // In-place rebuild: same handle, address and editor-ID key. Every check runs before the destructor; if the factory
+    // declines or throws, the handle is retired rather than left pointing at freed storage.
+    bool reconstruct(FormHandle handle, std::uint8_t formType, std::uint32_t flags, std::size_t bytes,
+                     FormArena::Factory factory, void* user);
+
     // The engine's deletion, in two parts. queue_delete is SetFormID(0), removal from the index and editor-ID map, and
     // the form goes on the deferred list; flush_deletions runs the deleting destructor and frees. destroy does both.
     bool queue_delete(FormHandle handle);
+
+// A plugin record's deletion flag (0x20) is not a removal: the form keeps its FormID, index slot and editor ID and
+// stays resolvable, exactly as TESDataHandler::ConstructObject leaves it. No queue, no destructor.
+bool mark_deleted(FormHandle handle);
     std::size_t flush_deletions();
     bool destroy(FormHandle handle);
     bool destroy_by_id(FormId id);
@@ -53,6 +62,8 @@ public:
 
     FormBase* get(FormHandle handle) const;
     FormBase* find(FormId id) const;
+    // TESObjectREFR::Load resolves NAME and accepts the result only when it derives from TESBoundObject.
+    FormBase* find_bound_object(FormId id) const;
     // Resolve a serialized 32-bit FormID to a live object without treating the ID as an address.
     template <class T>
     T* find_as(FormId id) const noexcept

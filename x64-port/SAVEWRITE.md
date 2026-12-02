@@ -73,5 +73,16 @@ Two things make it tractable now:
 - `save_form_type.hpp` supplies the compact type mapping that the survey called missing; the inverse is `from_enum`.
 - The reader already tracks every offset the writer must emit, including the 110-byte header fields.
 
+The change-form writer now emits the REFR base-form flags (0x1) and scale (0x10) in the reference order, including the
+little-endian float bits and each `|` terminator. It preserves `0x200000` and `0x400000` as header-only flags because
+the reference writes no payload for them. FACT writing follows `TESFaction::SaveGame` (`0x005fd690`) and
+`TESReactionForm::SaveGame` (`0x0048c9d0`): base flags, insertion-ordered reaction entries, faction flags, then the two
+crime counts. It uses the decoded packed FormIDs and signed 32-bit reaction values and retains a requested count width.
+The per-type API distinguishes `Written`, `Omitted`, and `Unsupported`; unknown or mismatched flags cannot be mistaken
+for an unchanged form. REFR remains partial; the writer is not a full live-session save implementation.
+
+The ACTI/LIGH/MISC/STAT writers now also refuse unknown change bits. The assembler checks each type's known mask and
+returns an error before changing the location block, rather than masking bits out of the saved header.
+
 So the order of work is: a **re-emitter** that reproduces existing saves byte for byte; then, once the engine has a live
 form registry, the same writer can serialise a session. The first is a testable milestone; the second needs the game.

@@ -38,6 +38,10 @@ Secondary buffers carry the format: `WAVEFORMATEX` tag 1, 16-bit, source rate an
 
 ## Playback
 
+The x64 data model also ports `BGSAcousticSpace::InitItem`: its five `SNAM` sounds and `RDAT` region remain 32-bit
+FormIDs, then resolve through typed registry lookups. Missing or wrong-type links are cleared. This is form fixup only;
+it does not provide the audio backend.
+
 ```
 BSSoundHandle::Play            0x00ad8830
  -> BSAudioManager::Play       0x00adb3e0   (queues a 32-bit message)

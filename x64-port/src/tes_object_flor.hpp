@@ -8,6 +8,8 @@
 #include "form_base.hpp"
 #include "tes_object_stat.hpp"   // BoundVolume, shared with STAT
 
+class FormRegistry;
+
 // TESFlora (form type 38, record FLOR).
 //
 // Reference shape: TESProduceForm + TESObjectACTI (harvest data over the activator fields); the reference asserts 0x9c,
@@ -36,6 +38,12 @@ struct FlorFields
 // case. A fixed-size chunk shorter than its reader is an error rather than a default.
 FlorFields decode_flor(const std::uint8_t* payload, std::size_t size);
 
+struct FlorReferenceResolution
+{
+    bool missingScript = false;
+    bool missingIngredient = false;
+};
+
 class TESObjectFLOR : public FormBase
 {
 public:
@@ -51,6 +59,8 @@ public:
     FormId script() const noexcept { return script_; }
     FormId ingredient() const noexcept { return ingredient_; }
     const std::array<std::uint8_t, 4>& production_chances() const noexcept { return produceChance_; }
+    // Script and produce-component portions of InitItem; ACTI/model/destructible component work remains separate.
+    FlorReferenceResolution resolve_script_and_ingredient(const FormRegistry& registry);
 
 private:
     std::string editorId_;

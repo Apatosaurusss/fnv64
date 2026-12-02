@@ -50,3 +50,17 @@ TEST_CASE(form_type_returns_none_for_an_unknown_signature)
     CHECK_EQ(form_type::from_signature(form_type::pack_signature("ZZZZ")), 0);
     CHECK_EQ(form_type::from_signature(0), 0);
 }
+
+TEST_CASE(form_type_bound_object_classification_matches_reference_inheritance)
+{
+    constexpr std::uint8_t boundTypes[] = {
+        4, 13, 14, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32, 33, 34, 35, 36, 37, 38, 39,
+        40, 41, 42, 43, 44, 45, 46, 47, 48, 49, 50, 51, 52, 76, 81, 88, 96, 103, 108, 115, 116};
+    for (std::uint8_t type = 0; type < form_type::kCount; ++type)
+    {
+        bool expected = false;
+        for (const auto boundType : boundTypes)
+            expected = expected || type == boundType;
+        CHECK_EQ(form_type::is_bound_object(type), expected);
+    }
+}

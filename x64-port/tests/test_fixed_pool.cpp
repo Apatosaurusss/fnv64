@@ -2,6 +2,7 @@
 #include "test_support.hpp"
 
 #include <cstdint>
+#include <limits>
 #include <set>
 #include <vector>
 
@@ -55,13 +56,17 @@ TEST_CASE(fixed_pool_reuses_the_last_freed_block)
     CHECK(first != nullptr);
     CHECK(second != nullptr);
     CHECK(first != second);
+    CHECK(pool.is_allocated(first));
     CHECK_EQ(reinterpret_cast<std::uintptr_t>(first) % 16, 0u);
     // The blocks are usable as memory, not just as links.
     *static_cast<std::uint64_t*>(second) = 0x1122334455667788ull;
     CHECK_EQ(*static_cast<std::uint64_t*>(second), 0x1122334455667788ull);
 
     CHECK(pool.release(first));
+    CHECK_EQ(pool.release(first), false);  // duplicate frees cannot link the same block twice
+    CHECK_EQ(pool.is_allocated(first), false);
     CHECK_EQ(pool.allocate(), first);
+    CHECK(pool.is_allocated(first));
     CHECK_EQ(pool.blocks_in_use(), 2u);
 }
 
@@ -100,6 +105,8 @@ TEST_CASE(fixed_pool_rejects_a_pointer_it_does_not_own)
     auto* block = pool.allocate();
     CHECK(pool.owns(block));
     CHECK(pool.owns(static_cast<char*>(block) + 31));
+    CHECK_EQ(pool.release(static_cast<char*>(block) + 31), false);
+    CHECK(pool.release(block));
 }
 
 TEST_CASE(pooled_allocator_rounds_like_the_engine)
@@ -112,6 +119,18 @@ TEST_CASE(pooled_allocator_rounds_like_the_engine)
     CHECK_EQ(PooledAllocator::round_size(12), 12u);
     CHECK_EQ(PooledAllocator::round_size(596), 596u);
     CHECK_EQ(PooledAllocator::round_size(597), 600u);
+}
+
+TEST_CASE(pooled_allocator_rounding_rejects_size_t_overflow)
+{
+    constexpr auto max = std::numeric_limits<std::size_t>::max();
+    CHECK_EQ(PooledAllocator::round_size(max), max);
+    CHECK_EQ(PooledAllocator::round_size(max - 1), max);
+    CHECK_EQ(PooledAllocator::round_size(max - 3), max - 3);
+
+    PooledAllocator allocator;
+    CHECK_EQ(allocator.allocate(max), nullptr);
+    CHECK_EQ(allocator.allocate(max - 1), nullptr);
 }
 
 TEST_CASE(pooled_allocator_routes_a_request_to_the_matching_pool)
@@ -156,6 +175,38 @@ TEST_CASE(pooled_allocator_routes_a_request_to_the_matching_pool)
     CHECK(allocator.deallocate(rounded));
     CHECK(allocator.deallocate(unpooled));
     CHECK(allocator.deallocate(largest));
+    CHECK_EQ(allocator.size_of(twelve), 0u);
+}
+
+TEST_CASE(pooled_allocator_spills_to_the_heap_when_a_pool_budget_is_spent)
+{
+    // MemoryManager::Allocate (0x00aa3e40) treats the pool as a budget: once its pages are handed out the request goes
+    // to the general heap. A whole-master load depends on this; without it, load fails at 8,192 cells or 161,280 refs.
+    const PoolSpec tiny[] = {{8, 4096}};   // one page: 512 eight-byte blocks
+    PooledAllocator allocator(tiny, 1);
+
+    std::vector<void*> live;
+    for (int i = 0; i < 512; ++i)
+    {
+        auto* block = allocator.allocate(8);
+        CHECK(block != nullptr);
+        CHECK(allocator.from_pool(block));
+        live.push_back(block);
+    }
+    CHECK_EQ(allocator.pool_for(8)->committed_pages(), 1u);
+
+    // The page is spent, so the next request must come from the heap and still be a valid, sized, releasable block.
+    auto* spilled = allocator.allocate(8);
+    CHECK(spilled != nullptr);
+    CHECK_EQ(allocator.from_pool(spilled), false);
+    // HeapArena's smallest payload is 16, so size_of reports 16 for an eight-byte request (see heap_arena.hpp).
+    CHECK_EQ(allocator.size_of(spilled), 16u);
+    *static_cast<std::uint64_t*>(spilled) = 0x0123456789abcdefull;
+    CHECK_EQ(*static_cast<std::uint64_t*>(spilled), 0x0123456789abcdefull);
+
+    CHECK(allocator.deallocate(spilled));
+    for (auto* block : live)
+        CHECK(allocator.deallocate(block));
 }
 
 TEST_CASE(pooled_allocator_steadies_after_a_warm_up)

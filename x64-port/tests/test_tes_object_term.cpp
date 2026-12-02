@@ -121,14 +121,18 @@ TEST_CASE(decode_term_defaults_when_optional_tags_are_missing)
     CHECK_EQ(fields.bounds.present, false);
 }
 
-TEST_CASE(decode_term_rejects_a_short_fixed_size_chunk)
+TEST_CASE(decode_term_zero_fills_a_short_dnam)
 {
+    // GetChunkData zero-fills the four-byte DNAM destination, so a two-byte chunk keeps difficulty and flags and
+    // leaves the server type zero.
     std::vector<std::uint8_t> payload;
     put_tag(payload, "DNAM", std::vector<std::uint8_t>{1, 2});
 
     const auto fields = decode_term(payload.data(), payload.size());
-    CHECK(!fields.error.empty());
-    CHECK(fields.error.find("DNAM") != std::string::npos);
+    CHECK(fields.error.empty());
+    CHECK_EQ(fields.difficulty, 1u);
+    CHECK_EQ(fields.flags, 2u);
+    CHECK_EQ(fields.serverType, 0u);
 }
 
 TEST_CASE(decode_term_rejects_a_short_form_id_and_obnd)
@@ -200,11 +204,10 @@ TEST_CASE(term_factory_refuses_a_malformed_record)
 {
     register_term_form();
 
-    std::vector<std::uint8_t> payload;
-    put_tag(payload, "DNAM", std::vector<std::uint8_t>{1});
-
-    alignas(FormBase) unsigned char memory[1024] = {};
+    // A declared chunk whose payload is missing is a malformed subrecord walk, not a default.
+    const std::uint8_t truncated[] = {'D', 'N', 'A', 'M', 0x04, 0x00, 0x01};
     const char* error = nullptr;
-    CHECK(construct_form(23, memory, payload.data(), payload.size(), &error) == nullptr);
+    alignas(FormBase) unsigned char memory[1024] = {};
+    CHECK(construct_form(23, memory, truncated, sizeof truncated, &error) == nullptr);
     CHECK(!std::string(error).empty());
 }

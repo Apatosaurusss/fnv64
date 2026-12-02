@@ -17,12 +17,20 @@
 // names the plugin itself.
 FormId resolve_record_id(std::size_t slot, const std::vector<std::size_t>& masterSlots, FormId fileLocalId) noexcept;
 
+// TESDataHandler::ConstructObject (0x00467bd0) guards its live-form lookup with
+//     if (!abNoExistingForms || IsReservedFormID(file->GetFormID()))
+// where abNoExistingForms is true only for the first compiled file (slot 0). So a first-file record looks up an existing
+// form only in the reserved 1..0x7ff range; every record in every later file always looks up and can override.
+bool looks_up_existing_form(std::size_t slot, FormId resolvedId) noexcept;
+
 struct StatLoadStats
 {
     std::size_t plugins = 0;
     std::size_t records = 0;
     std::size_t created = 0;
     std::size_t overrides = 0;
+    std::size_t deleted = 0;
+    std::size_t partial = 0;
     std::size_t failed = 0;
     std::size_t typeMismatches = 0;
     std::size_t reservedIds = 0;
@@ -33,6 +41,14 @@ struct StatLoadStats
 // Loads every STAT record from an ordered plugin list into one registry. Reproduces the engine's rules that matter for
 // identity: compile index by position, hard failure on a missing master or duplicate file name, the reserved 1..0x7ff
 // range, physical record order within a file, and an in-place override (same object, cleared and reloaded).
+//
+// The flag-only paths of ConstructObject are kept separate from that override:
+//   - a 0x4000 record with a live form merges flags into the existing word (clear 0x8, OR 0x2, append source slot 1)
+//     and returns before the payload is read;
+//   - a 0x4000 record without a live form has the bit cleared when its resolved high byte is this file's compile
+//     index, and fails the record otherwise;
+//   - a 0x20 record with a live form still decodes its payload and overrides in place, skipping the clear step, because
+//     the record word itself carries the deleted bit.
 //
 // Records are read in payloadOffset order because ConstructObjectList walks the file physically; PluginIndex sorts by
 // FormID for lookup, which is not load order.

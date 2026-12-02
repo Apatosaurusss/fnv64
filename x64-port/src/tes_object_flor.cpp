@@ -6,7 +6,10 @@
 #include <utility>
 
 #include "form_factory.hpp"
+#include "form_registry.hpp"
 #include "plugin_header.hpp"
+#include "tes_object_ingr.hpp"
+#include "tes_script_form.hpp"
 
 namespace
 {
@@ -51,6 +54,22 @@ TESObjectFLOR::TESObjectFLOR(FlorFields fields)
       produceChance_(fields.produceChance)
 {
     set_form_type(kFormType);
+}
+
+FlorReferenceResolution TESObjectFLOR::resolve_script_and_ingredient(const FormRegistry& registry)
+{
+    FlorReferenceResolution result;
+    if (script_ != 0 && registry.find_as<Script>(script_) == nullptr)
+    {
+        script_ = 0;
+        result.missingScript = true;
+    }
+    if (ingredient_ != 0 && registry.find_as<IngredientItem>(ingredient_) == nullptr)
+    {
+        ingredient_ = 0;
+        result.missingIngredient = true;
+    }
+    return result;
 }
 
 FlorFields decode_flor(const std::uint8_t* payload, std::size_t size)
